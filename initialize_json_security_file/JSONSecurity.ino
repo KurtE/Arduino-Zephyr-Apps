@@ -10,6 +10,7 @@
 #define DEBUG_PRINT_SECURITY
 
 void read_or_initialize_json_security_file() {
+  printk("Enter: read_or_initialize_json_security_file\n"); delay(250);
   Serial.println("\n*** Retrieving Wifi and Location settings ***");
 
   if ((read_json_security_file() != 0) || (strlen(g_wifi_ssid) == 0)) {
@@ -76,19 +77,31 @@ protected:
 
 
 int read_json_security_file() {
+  printk("enter read_json_security_file\n");
+  delay(250);
   struct fs_file_t file;
   fs_file_t_init(&file);
+  printk("After fs_file_t_init\n");
+  delay(250);
   int ret;
   ret = fs_open(&file, JSON_SECURITY_FILENAME, FS_O_READ);
+  printk("After fs_open\n");
+  delay(250);
   if (ret < 0) {
     Serial.println("failed to open file");
     return ret;
   }
 
 
+
   JsonDocument doc;
+  printk("After doc define\n");
+  delay(250);
+
   zephyrFileReader zfsr(&file);
+  printk("After zephyrFileReader\n"); delay(250);
   DeserializationError error = deserializeJson(doc, zfsr);
+  printk("After deserializeJson\n"); delay(250);
 
   ret = fs_close(&file);
   if (ret < 0) {
@@ -190,5 +203,5 @@ int write_json_security_and_location_file() {
 }
 
 void delete_json_security_and_location_file() {
-    fs_unlink(JSON_SECURITY_FILENAME);
+  fs_unlink(JSON_SECURITY_FILENAME);
 }

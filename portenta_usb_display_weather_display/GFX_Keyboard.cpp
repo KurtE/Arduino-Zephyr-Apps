@@ -39,9 +39,8 @@
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-Keyboard::Keyboard(USBCVideo_GFX *Display, KEYPAD *qkeypad) {
+Keyboard::Keyboard(USBCVideo_GFX *Display) {
   d = Display;
-  k = qkeypad;
 }
 void Keyboard::init(uint16_t BackColor, uint16_t TextColor, uint16_t ButtonColor, uint16_t BorderColor, uint16_t PressedTextColor, uint16_t PressedButtonColor, uint16_t PressedBorderColor, const GFXfont *ButtonFont) {
   kcolor = BackColor;
@@ -149,7 +148,8 @@ void Keyboard::DisplayInput() {
   d->setTextColor(inputb, inputt);
 
   if (hideinput) {
-    d->print(hc);
+    char *p = dn;
+    while (*p++) d->write('*');
   } else {
     d->print(dn);
   }
@@ -170,14 +170,18 @@ void Keyboard::setCornerRadius(uint8_t Radius) {
 
 void Keyboard::getInput() {
 
-  uint8_t np = 0;
-  uint16_t b = 0, i = 0;
+  if (!_any_input_devices_registered) {
+    Serial.println("Abort: No input devices are registered with the Keyboard");
+    return;
+  }
+
+  np = 0;
+  uint16_t /*b = 0, */ i = 0;
   CapsLock = false;
-  bool SpecialChar = false;
-  bool KeepIn = true;
-  bool found = false;
+  //bool SpecialChar = false;
+  bool continue_input_loop = true;
+  //bool found = false;
   memset(dn, '\0', MAX_KEYBOARD_CHARS + 2);
-  memset(hc, '\0', MAX_KEYBOARD_CHARS + 2);
   _selected_button = -1;
 
   strcpy(dn, data);
@@ -185,12 +189,6 @@ void Keyboard::getInput() {
   if (strlen(data) > 0) {
     strcpy(dn, data);
     np = strlen(dn);
-  }
-
-  if (hideinput) {
-    for (i = 0; i < strlen(dn); i++) {
-      hc[i] = '*';
-    }
   }
 
 
@@ -267,20 +265,52 @@ void Keyboard::getInput() {
   // lets start of selecting row1, col1...
   selectButton(0);
 
-  while (KeepIn) {
-    // kets first try sparkfun keypad to see if we can move around in the keyboard object.
-    k->updateFIFO();  // necessary for keypad to pull button from stack to readable register
-    char button = k->getButton();
-    switch (button) {
-      case '*': KeepIn = false; break;  // return from the keypad.
-      case '#':
-        {
-          uint8_t keymod = getKeyMod();
-          setKeyMod((keymod == 2) ? 0 : keymod + 1);
-          break;
+  while (continue_input_loop) {
+    if (_touchCB) {
+      int x, y;
+      uint8_t button_index = 0xff;
+      uint8_t prev_button_index = 0xff;
+      // See if we are touched.
+      if ((*_touchCB)(x, y)) {
+        bool pressed = true;
+        while (pressed) {
+          button_index = mapXYToButtonindex(x, y);
+          if (button_index != prev_button_index) {
+            printk("(%d, %d) %u %u\n", x, y, button_index, prev_button_index);
+            selectButton(button_index);
+            prev_button_index = button_index;
+          }
+          delay(20);
+          pressed = (*_touchCB)(x, y);
         }
-      case '5':  // Process the selected character
-        {
+        // see if we landed on button
+
+        if (prev_button_index != 0xff) {
+          _selected_button = button_index;
+          DrawButton(&Buttons[prev_button_index], BUTTON_RELEASED);
+          process_button_pressed(continue_input_loop);
+          selectButton(SELECT_NONE);
+        }
+      }
+    }
+  
+    //=============================================
+    // process any other regostered input devices
+    //=============================================
+    // These only have code if the header file is included in sketch
+    processModulinoButtonsInput(continue_input_loop);
+    processModulinoJoystickInput(continue_input_loop);
+    processQwiicJoystickInput(continue_input_loop);
+    processQwiicKeypadInput(continue_input_loop);
+
+
+    delay(10);
+        }
+}
+
+void Keyboard::process_button_pressed(bool &continue_input_loop) {
+  // make sure it is in bounds.
+  if ((_selected_button < 0) || (_selected_button >= CNT_BUTTONS)) return;
           int button_ch = Buttons[_selected_button].ch;
           if (_key_mod == MOD_SPECIAL_CASE) {
             button_ch = Buttons[_selected_button].ch_spec;
@@ -297,7 +327,6 @@ void Keyboard::getInput() {
               if (np < MAX_KEYBOARD_CHARS) {
                 input_updated = true;
                 dn[np] = ' ';
-                hc[np] = '*';
                 np++;
                 break;
               }
@@ -310,18 +339,17 @@ void Keyboard::getInput() {
             case -4:  // Done
               dn[np] = '\0';
               strcpy(data, dn);
-              KeepIn = false;
+      continue_input_loop = false;
               break;
 
             case -5:  //Cancel
-              KeepIn = false;
+      continue_input_loop = false;
               break;
             case -6:  // Backspace
               if (np > 0) {
                 input_updated = true;
                 --np;
                 dn[np] = '\0';
-                hc[np] = '\0';
               }
               DisplayInput();
               break;
@@ -329,7 +357,6 @@ void Keyboard::getInput() {
               if (np < MAX_KEYBOARD_CHARS) {
                 input_updated = true;
                 dn[np] = button_ch;
-                hc[np] = '*';
                 np++;
                 break;
               }
@@ -339,24 +366,6 @@ void Keyboard::getInput() {
             DisplayInput();
             d->endBuffering();
           }
-        }
-        break;
-      case '2':  // up
-        selectButton(SELECT_UP);
-        break;
-      case '8':  // down
-        selectButton(SELECT_DOWN);
-        break;
-      case '4':  // left
-        selectButton(SELECT_LEFT);
-        break;
-      case '6':  // right
-        selectButton(SELECT_RIGHT);
-        break;
-    }
-
-    delay(10);
-  }
 }
 
 // simple helper function to deal with row and col wrap around....
@@ -484,12 +493,12 @@ void Keyboard::setClickPin(int Value) {
 }
 
 
-uint8_t Keyboard::mapXYToButtonindex() {
+uint8_t Keyboard::mapXYToButtonindex(int x, int y) {
   // first compute row.
   int btn_index;
-  if ((BtnY < Row0) || (BtnX < Col1)) return 0xff;
-  int row = (BtnY - Row0) / ROW_DELTA;
-  int col = (BtnX - Col1) / ROW_DELTA;
+  if ((x < Row0) || (x < Col1)) return 0xff;
+  int row = (y - Row0) / ROW_DELTA;
+  int col = (x - Col1) / ROW_DELTA;
 
   if ((row > 6) || (col > 9)) return 0xff;
 
@@ -499,7 +508,7 @@ uint8_t Keyboard::mapXYToButtonindex() {
     if (btn_index >= CNT_TEXT_BUTTONS) return 0xff;
   } else {
     // hack up the last two rows.
-    btn_index = CNT_TEXT_BUTTONS + (row - 4) * 3;
+    btn_index = CNT_TEXT_BUTTONS + (row - 5) * 3;
     if (col >= 7) btn_index += 2;
     else if (col >= 3) btn_index++;
   }
@@ -532,8 +541,164 @@ void Keyboard::setKeyMod(uint8_t key_mod) {
     // Now lets draw all of the Buttons
     // draw numbers
     for (int i = 0; i < CNT_BUTTONS; i++) {
-      DrawButton(&Buttons[i], (i == _selected_button)? BUTTON_PRESSED : BUTTON_RELEASED);
+      DrawButton(&Buttons[i], (i == _selected_button) ? BUTTON_PRESSED : BUTTON_RELEASED);
     }
     d->endBuffering();
   }
 }
+
+//=============================================================================
+// Input support functions.
+//=============================================================================
+void Keyboard::registerTouchCB(KeyboardTouchCB tcb) {
+  _touchCB = tcb;
+  _any_input_devices_registered = true;
+}
+
+
+#if __has_include(<Arduino_Modulino.h>)
+void Keyboard::registerModulinoButtons(ModulinoButtons *mb) {
+  _mbuttons = mb;
+  _any_input_devices_registered = true;
+}
+
+void Keyboard::registerModulinoJoystick(ModulinoJoystick *mj) {
+  _mjoystick = mj;
+  _any_input_devices_registered = true;
+}
+
+
+void Keyboard::processModulinoButtonsInput(bool &continue_input_loop) {
+  if (_mbuttons) {
+    if (_mbuttons->update()) {
+      if (_mbuttons->justPressed(0)) {
+        process_button_pressed(continue_input_loop);
+      }
+
+      if (_mbuttons->justPressed(1)) {
+        if (_mbuttons->isPressed(2)) selectButton(SELECT_UP);
+        else selectButton(SELECT_LEFT);
+        //selectButton(SELECT_RIGHT);
+      }
+      if (_mbuttons->justPressed(2)) {
+        if (_mbuttons->isPressed(1)) selectButton(SELECT_DOWN);
+        else selectButton(SELECT_RIGHT);
+        //selectButton(SELECT_DOWN);
+      }
+    }
+  }  
+}
+
+void Keyboard::processModulinoJoystickInput(bool &continue_input_loop) {
+  if (_mjoystick) {
+    // See if button was just pressed:
+    _mjoystick->update();
+    bool button_pressed = _mjoystick->isPressed();
+    if (button_pressed && !prev_button_pressed) {
+      process_button_pressed(continue_input_loop);
+    }
+    prev_button_pressed = button_pressed;
+
+    if ((millis() - last_joystick_change_ms) > JOYSTICK_REPEAT_TIME_MS) {
+      int8_t x = _mjoystick->getX();
+      int8_t y = _mjoystick->getY();
+      //if (x || y) printk("%d, %d\n", x, y);
+       if (x <= -64) {
+        selectButton(SELECT_LEFT);
+        last_joystick_change_ms = millis();
+
+      } else if (x >= 64) {
+        selectButton(SELECT_RIGHT);
+        last_joystick_change_ms = millis();
+      }
+
+      if (y <= -64) {
+        selectButton(SELECT_DOWN);
+        last_joystick_change_ms = millis();
+      } else if (y >= 64) {
+        selectButton(SELECT_UP);
+        last_joystick_change_ms = millis();
+      }
+    }
+  }
+}
+#endif
+
+#if __has_include(<SparkFun_Qwiic_Joystick_Arduino_Library.h>)
+void Keyboard::registerQwiicJoystick(JOYSTICK *qj) {
+  _qjoystick = qj;
+  _any_input_devices_registered = true;
+}
+
+void Keyboard::processQwiicJoystickInput(bool &continue_input_loop) {
+  if (_qjoystick) {
+
+    // See if button was just pressed:
+    bool button_pressed = _qjoystick->getButton();
+    if (button_pressed && !prev_button_pressed) {
+      process_button_pressed(continue_input_loop);
+    }
+    prev_button_pressed = button_pressed;
+
+    if ((millis() - last_joystick_change_ms) > JOYSTICK_REPEAT_TIME_MS) {
+      uint16_t x = _qjoystick->getHorizontal();
+      uint16_t y = _qjoystick->getVertical();
+      if (x <= 256) {
+        selectButton(SELECT_LEFT);
+        last_joystick_change_ms = millis();
+      } else if (x >= 768) {
+        selectButton(SELECT_RIGHT);
+        last_joystick_change_ms = millis();
+      }
+
+      if (y <= 256) {
+        selectButton(SELECT_UP);
+        last_joystick_change_ms = millis();
+      } else if (y >= 768) {
+        selectButton(SELECT_DOWN);
+        last_joystick_change_ms = millis();
+      }
+    }
+  }
+}
+#endif
+
+
+#if __has_include(<SparkFun_Qwiic_Keypad_Arduino_Library.h>)
+void Keyboard::registerQwiicKeypad(KEYPAD *qk) {
+  _qkeypad = qk;
+  _any_input_devices_registered = true;
+}
+
+void Keyboard::processQwiicKeypadInput(bool &continue_input_loop) {
+
+  if (_qkeypad) {
+    _qkeypad->updateFIFO();  // necessary for keypad to pull button from stack to readable register
+    char button = _qkeypad->getButton();
+    switch (button) {
+      case '*': continue_input_loop = false; break;  // return from the keypad.
+      case '#':
+        {
+          uint8_t keymod = getKeyMod();
+          setKeyMod((keymod == 2) ? 0 : keymod + 1);
+          break;
+        }
+      case '5':  // Process the selected character
+        process_button_pressed(continue_input_loop);
+        break;
+      case '2':  // up
+        selectButton(SELECT_UP);
+        break;
+      case '8':  // down
+        selectButton(SELECT_DOWN);
+        break;
+      case '4':  // left
+        selectButton(SELECT_LEFT);
+        break;
+      case '6':  // right
+        selectButton(SELECT_RIGHT);
+        break;
+    }
+  }
+}
+#endif

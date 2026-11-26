@@ -1,5 +1,7 @@
 // Screen state tracker: 0 = Main Dashboard, 1 = Day Detail Screen
-enum ScreenState { SCREEN_MAIN, SCREEN_DETAIL, SCREEN_KEYBOARD };
+enum ScreenState { SCREEN_MAIN,
+                   SCREEN_DETAIL,
+                   SCREEN_KEYBOARD };
 ScreenState currentScreen = SCREEN_MAIN;
 int currentSelectedDay = -1;
 
@@ -19,7 +21,25 @@ enum AppState {
   DONE_APP
 };
 
+
 AppState appState = START;
+
+enum SelectedRegion {
+  SEL_NONE,
+  SEL_CURRENT,
+  SEL_DAY1,
+  SEL_DAY2,
+  SEL_DAY3,
+  SEL_DAY4,
+  SEL_DAY5,
+  SEL_KEYBOARD,
+  SEL_LAST = SEL_KEYBOARD
+};
+
+SelectedRegion selRegion = SEL_NONE;
+
+
+
 bool error_in_deserializeJson;
 
 struct AQI_Category {

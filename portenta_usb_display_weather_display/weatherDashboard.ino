@@ -180,7 +180,7 @@ void drawWeatherDashboard() {
   int startY = 74;
   int lineSpacing = 40;
 
-  for (int i = 0; i < (sizeof(metrics) / sizeof(metrics[0])); i++) {
+  for (unsigned int i = 0; i < (sizeof(metrics) / sizeof(metrics[0])); i++) {
     int col = i / 6;  // Left column (0-5), Right column 6-...)
     int row = i % 6;
     int x = (col == 0) ? col1X : col2X;
@@ -235,15 +235,60 @@ void drawWeatherDashboard() {
   }
 }
 
+void drawSelRegion(SelectedRegion sel, bool selected) {
+  // need to move these to common....
+  static const int colWidth = 140;
+  static const int startX = 20;
+  static const int spacing = 15;
+  static const int cardY = 310;
+  static const int cardHeight = 155;
+
+  uint16_t color = selected ? COLOR_RED : COLOR_YELLOW;
+  switch (sel) {
+    case SEL_CURRENT:
+      tft.drawRoundRect(20, 55, 360, 240, 12, color);
+      break;
+    case SEL_DAY1:
+    case SEL_DAY2:
+    case SEL_DAY3:
+    case SEL_DAY4:
+    case SEL_DAY5:
+      {
+        int day_index = (int)(sel - SEL_DAY1);
+        tft.drawRoundRect(startX + (day_index * (colWidth + spacing)), cardY, colWidth, cardHeight, 10, color);
+      }
+      break;
+    case SEL_KEYBOARD:
+      tft.drawRect(695, 15, 50, 24, selected ? COLOR_RED : COLOR_BLACK);
+      break;
+
+    default:  // others do nothing
+      break; 
+
+  }
+}
+
+void setSelectedRegion(SelectedRegion sel) {
+  //printk("Select region %d was %d\n", sel, selRegion);
+  if ((currentScreen == SCREEN_MAIN) && (selRegion != sel)) {
+    drawSelRegion(selRegion, false);
+    drawSelRegion(sel, true);
+    selRegion = sel;
+  }
+}
+
 void showMainDashboard() {
   currentScreen = SCREEN_MAIN;
+  tft.startBuffering();
   tft.fillScreen(COLOR_BG);
   drawWeatherDashboard();
+  tft.endBuffering();
 }
 
 void showDayDetailScreen(int dayIndex) {
   currentScreen = SCREEN_DETAIL;
   currentSelectedDay = dayIndex;
+  tft.startBuffering();
 
   tft.fillScreen(COLOR_BG);
 
@@ -320,11 +365,14 @@ void showDayDetailScreen(int dayIndex) {
   // -------------------------------------------------------------
   // 4. BOTTOM ACTION BAR (BACK BUTTON)
   // -------------------------------------------------------------
-  //tft.fillRoundRect(20, 410, 760, 55, 10, COLOR_WHITE);
-  //SetTFTFont(&FreeSansBold14pt7b);
-  //tft.setTextColor(COLOR_BLACK);
-  //tft.setCursor(360, 428);
-  //tft.print("BACK");
+#if __has_include(<Arduino_GigaDisplayTouch.h>)
+
+  tft.fillRoundRect(20, 410, 760, 55, 10, COLOR_WHITE);
+  SetTFTFont(&FreeSansBold14pt7b);
+  tft.setTextColor(COLOR_BLACK);
+  tft.setCursor(360, 428);
+  tft.print("BACK");
+#endif
 }
 
 /***************** AQI ANALYSIS **********************/
@@ -402,7 +450,7 @@ bool showKeyboard() {
 
   //check if blank
   String test = MyKeyboard.data;
-  if(test.length() < 2) {
+  if (test.length() < 2) {
     currentScreen = SCREEN_MAIN;
     g_weather_city = g_weather_city;
     Serial.println(g_weather_city);
@@ -411,7 +459,7 @@ bool showKeyboard() {
   }
 
   //only update on new city
-  if(g_weather_city != MyKeyboard.data) {
+  if (g_weather_city != MyKeyboard.data) {
     currentScreen = SCREEN_MAIN;
     g_weather_city = MyKeyboard.data;
     g_weather_city.trim();

@@ -10,7 +10,9 @@
 #define DEBUG_PRINT_SECURITY
 
 void read_or_initialize_json_security_file() {
+  printk("Enter read_or_initialize_json_security_file\n"); delay(100);
   Serial.println("\n*** Retrieving Wifi and Location settings ***");
+  Serial.flush();
 
   if ((read_json_security_file() != 0) || (strlen(g_wifi_ssid) == 0)) {
     Serial.println("Enter WiFi Information:");
@@ -78,6 +80,7 @@ protected:
 
 
 int read_json_security_file() {
+  printk("call read_json_security_file\n"); delay(50);
   struct fs_file_t file;
   fs_file_t_init(&file);
   int ret;
@@ -86,12 +89,14 @@ int read_json_security_file() {
     Serial.println("failed to open file");
     return ret;
   }
+  printk("\tFile opened: %s\n", JSON_SECURITY_FILENAME); delay(50);
+
 
 
   JsonDocument doc;
   zephyrFileReader zfsr(&file);
   DeserializationError error = deserializeJson(doc, zfsr);
-
+  printk("\tAfter deserializeJson\n");
   ret = fs_close(&file);
   if (ret < 0) {
     Serial.println("Failed to close file");
@@ -104,6 +109,7 @@ int read_json_security_file() {
   }
 
 #ifdef DEBUG_PRINT_SECURITY
+  printk("\tCall \n");
   serializeJsonPretty(doc, Serial);
   Serial.println();
 #endif
@@ -176,7 +182,7 @@ int write_json_security_and_location_file() {
   weather_loc["lat"] = g_weather_latitude;
   weather_loc["long"] = g_weather_longitude;
 
-  double cycle_time = (float)g_weather_cycle_time_ms / (60.0 * 1000);
+  double cycle_time = (double)g_weather_cycle_time_ms / (60.0 * 1000);
 
   weather_loc["cycle_time"] = cycle_time;
 

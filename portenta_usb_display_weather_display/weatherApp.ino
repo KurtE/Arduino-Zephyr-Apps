@@ -369,7 +369,7 @@ void printHourlyData() {
 
   if (hourlyTime.size() > 0) {
     Serial_printf("\n========================================== HOURLY FORECAST ==========================================\n");
-    Serial_printf("   Time       Temp     PoP%    Precipitation     Rain          Snow       Pressure     Wind\n");
+    Serial_printf("   Time       Temp     PoP%%    Precipitation     Rain          Snow       Pressure     Wind\n");
     Serial_printf("-----------------------------------------------------------------------------------------------------\n");
 
     size_t hoursToPrint = min(hourlyTime.size(), (size_t)24);
@@ -411,7 +411,7 @@ void printDailyData() {
   // 1. SERIAL LOGGING TABLE
   if (count > 0) {
     Serial_printf("\n====================================================== DAILY FORECAST ======================================================\n");
-    Serial_printf("   Date       Max/Min Temp    PoP%   Precip    Rain    Snow    MaxWind   Gusts   Sunrise  Sunset   Hum%  Condition\n");
+    Serial_printf("   Date       Max/Min Temp    PoP%%   Precip    Rain    Snow    MaxWind   Gusts   Sunrise  Sunset   Hum%%  Condition\n");
     Serial_printf("----------------------------------------------------------------------------------------------------------------------------\n");
 
     for (size_t i = 0; i < count; i++) {

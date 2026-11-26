@@ -38,7 +38,18 @@
 #include "Print.h"
 
 #include "USBCVideo_GFX.h"
-#include "SparkFun_Qwiic_Keypad_Arduino_Library.h"  //Click here to get the library: http://librarymanager/All#SparkFun_keypad
+#if __has_include(<Arduino_Modulino.h>)
+#include <Arduino_Modulino.h>
+#endif
+
+#if __has_include(<SparkFun_Qwiic_Keypad_Arduino_Library.h>)
+#include <SparkFun_Qwiic_Keypad_Arduino_Library.h>
+#endif
+
+#if __has_include(<SparkFun_Qwiic_Joystick_Arduino_Library.h>)
+#include <SparkFun_Qwiic_Joystick_Arduino_Library.h>
+#endif
+
 
 #define BTNS 30
 #define BTNM 2
@@ -52,6 +63,12 @@
 #define BUTTON_PRESSED 0
 #define BUTTON_RELEASED 1
 
+//=============================================================================
+// Callback function for sketch to supply a touch callback function that
+// samples the device and converts the coordinates into screen coordinates.
+// Returns true if the user touching the screen false if no
+//=============================================================================
+typedef bool (*KeyboardTouchCB) (int &x, int &y);
 
 class Keyboard {
 
@@ -63,13 +80,40 @@ public:
   };
   volatile POINTS p;
 
-  Keyboard(USBCVideo_GFX *Display, KEYPAD *qkeypad);
+  //===========================================================================
+  // Methods that the app calls
+  //===========================================================================
+  // Counstructor - requires passing in pointer to the display
+  Keyboard(USBCVideo_GFX *Display);
+  // Init function - requires passing in the colors and Font to use
   void init(uint16_t BackColor, uint16_t TextColor, uint16_t ButtonColor, uint16_t BorderColor,
             uint16_t PressedTextColor, uint16_t PressedButtonColor, uint16_t PressedBorderColor,
             const GFXfont *ButtonFont);
 
-
+  // main function to display the keyboard and receive information back.
   void getInput();
+
+
+  // Function to call if the display supports touch feedback
+  void registerTouchCB(KeyboardTouchCB tcb);
+
+
+  //===========================================================================
+  // Optional support for Sparkfun QWIIC and Arduino Modulino devices
+  // to control the keyboard
+  //===========================================================================
+  #if __has_include(<Arduino_Modulino.h>)
+  void registerModulinoButtons(ModulinoButtons *mb);
+  void registerModulinoJoystick(ModulinoJoystick *mj);
+  #endif
+
+  #if __has_include(<SparkFun_Qwiic_Joystick_Arduino_Library.h>)
+  void registerQwiicJoystick(JOYSTICK *qj);
+  #endif
+
+  #if __has_include(<SparkFun_Qwiic_Keypad_Arduino_Library.h>)
+  void registerQwiicKeypad(KEYPAD *qk);
+  #endif
 
   void setDisplayColor(uint16_t TextColor, uint16_t BackColor);
 
@@ -95,9 +139,14 @@ public:
 
   void clearInput();
 
-  uint8_t getKeyMod() {return (_key_mod); }
+  uint8_t getKeyMod() {
+    return (_key_mod);
+  }
   void setKeyMod(uint8_t key_mod);
-private:
+
+protected:  
+
+//private:
 
   // There are 46 buttons defined 0-9 Q--p, a-l, z-m... plus 6 modifier/action keys
 
@@ -114,7 +163,9 @@ private:
 
   BUTTON Buttons[44];
   USBCVideo_GFX *d;
-  KEYPAD *k;
+  KeyboardTouchCB _touchCB = nullptr;
+
+  // trying out some different UI devices
 
   enum { Row0 = 24,
          Col1 = 8,
@@ -160,15 +211,14 @@ private:
   uint8_t xm = 0, ym = 0;
   void selectButton(int button_index);
   int _selected_button = -1;
-  uint8_t mapXYToButtonindex();
+  uint8_t mapXYToButtonindex(int x, int y);
   char dn[MAX_KEYBOARD_CHARS + 2];
-  char hc[MAX_KEYBOARD_CHARS + 2];
   char inittext[MAX_KEYBOARD_CHARS + 2];  // display initial text
+  uint8_t np;
   //bool ProcessButtonPress(Button TheButton);
   bool aclear = false;
   bool hideinput = false;
   bool hasinittext = false;
-  int BtnX, BtnY;
   uint16_t kcolor;
   uint16_t tcolor;
   uint16_t bcolor;
@@ -184,10 +234,49 @@ private:
   const GFXfont *bfont;
   bool CapsLock = false;
   uint8_t _key_mod = MOD_NORMAL;
-  void BuildButton(BUTTON *temp, int Col, int Row, signed char ch, signed char sp, uint8_t Wide=1);
+  void BuildButton(BUTTON *temp, int Col, int Row, signed char ch, signed char sp, uint8_t Wide = 1);
   void DrawButton(BUTTON *temp, uint8_t State);
   bool Pressed(BUTTON *temp, uint8_t ASCII);
   void DisplayInput();
+  void process_button_pressed(bool &continue_input_loop);
+
+  //===========================================================================
+  // Optional support for Sparkfun QWIIC and Arduino Modulino devices
+  // to control the keyboard
+  //===========================================================================
+  bool _any_input_devices_registered = false;
+
+  #if __has_include(<Arduino_Modulino.h>)
+  inline void processModulinoButtonsInput(bool &continue_input_loop);
+  inline void processModulinoJoystickInput(bool &continue_input_loop);
+
+  ModulinoButtons *_mbuttons = nullptr;
+  ModulinoJoystick *_mjoystick = nullptr;
+  #else 
+  #define processModulinoButtonsInput(continue) 
+  #define processModulinoJoystickInput(continue);
+  #endif
+
+  #if __has_include(<SparkFun_Qwiic_Joystick_Arduino_Library.h>)
+  inline void processQwiicJoystickInput(bool &continue_input_loop);
+  JOYSTICK *_qjoystick = nullptr;
+  #else 
+  #define processQwiicJoystickInput(continue) 
+  #endif
+
+  #if __has_include(<SparkFun_Qwiic_Keypad_Arduino_Library.h>)
+  inline void processQwiicKeypadInput(bool &continue_input_loop);
+  KEYPAD *_qkeypad = nullptr;
+  #else 
+  #define processQwiicKeypadInput(continue) 
+  #endif
+
+  #if __has_include(<Arduino_Modulino.h>) || __has_include(<SparkFun_Qwiic_Joystick_Arduino_Library.h>)
+  uint32_t last_joystick_change_ms = 0;
+  uint8_t prev_button_pressed = 0;
+  const static uint16_t JOYSTICK_REPEAT_TIME_MS = 500;
+  #endif
+
 };
 
 

@@ -52,7 +52,22 @@
 // Use it at your own risk or hopefully fun.
 //=============================================================================
 
+//============================================================================
+// Includes for optional input devices.  You will need at least one
+// if you wish to have any control over the sketch like keyboard...
+//============================================================================
+#include <SparkFun_Qwiic_Button.h>
+#include <SparkFun_Qwiic_Keypad_Arduino_Library.h>  //Click here to get the library: http://librarymanager/All#SparkFun_keypad
+#include <SparkFun_Qwiic_Joystick_Arduino_Library.h>
 
+// For Modulino buttons and joystick support
+#include <Arduino_Modulino.h>
+
+// For Touch screen support.
+#if defined(CONFIG_INPUT_GT911)
+#include "Arduino_GigaDisplayTouch.h"
+#endif
+//=============================================================================
 #define USE_KEYBOARD
 #define USE_ETHERNET
 #define USE_JSON_SECURITY_FILE
@@ -92,12 +107,6 @@ int status = WL_IDLE_STATUS;
 
 //Touch library
 #include "GFX_Keyboard.h"
-#ifdef USE_GT911_TOUCH
-#include "Arduino_GigaDisplayTouch.h"
-#include "GigaMapTouch.h"
-#include "GFX_Keyboard.h"
-Arduino_GigaDisplayTouch ts;
-#endif
 
 #include <ArduinoJson.h>
 #include "forwardDecs.h"
@@ -129,13 +138,42 @@ String g_weather_time_zone = "";
 double g_weather_latitude = 0;
 double g_weather_longitude = 0;
 
-// lets try to add a Quick button.
-#include <SparkFun_Qwiic_Button.h>
-#include "SparkFun_Qwiic_Keypad_Arduino_Library.h"  //Click here to get the library: http://librarymanager/All#SparkFun_keypad
+//=============================================================================
+//
+// Experiment with Qwiic and Modulino controls for OTA and navigation on screen
+//
+//=============================================================================
+
+#if __has_include(<Arduino_GigaDisplayTouch.h>)
+#include "GigaMapTouch.h"
+Arduino_GigaDisplayTouch ts;
+#endif
+
+#if __has_include(<SparkFun_Qwiic_Button.h>)
 QwiicButton qbutton;
+bool qbutton_found = false;
+#endif
+
+#if __has_include(<SparkFun_Qwiic_Keypad_Arduino_Library.h>)
 KEYPAD qkeypad;  //Create instance of this object
-bool qbutton_found;
-bool qkeypad_found;
+bool qkeypad_found = false;
+#endif
+
+#if __has_include(<SparkFun_Qwiic_Joystick_Arduino_Library.h>)
+JOYSTICK qjoystick;
+bool qjoystick_found = false;
+#endif
+
+#if __has_include(<Arduino_Modulino.h>)
+ModulinoButtons mbuttons;
+bool mbuttons_found = false;
+
+ModulinoJoystick mjoystick;
+bool mjoystick_found = false;
+
+
+#endif
+
 
 enum {
   FONT_10,
@@ -152,14 +190,11 @@ enum {
 };
 
 USBCVideo_GFX tft;
-Keyboard MyKeyboard(&tft, &qkeypad);
+Keyboard MyKeyboard(&tft);
 
 #define FONT_BUTTON FreeSans14pt7b  //FreeSans18pt7b  // font for keypad buttons
 uint16_t ScreenLeft = 9, ScreenRight = 790, ScreenTop = 15, ScreenBottom = 472;
 
-#ifdef USE_GT911_TOUCH
-Keyboard MyKeyboard(&tft, &ts);
-#endif
 
 /*************************************************/
 #define Serial_printf printk
@@ -222,6 +257,47 @@ void setup() {
   Serial.begin(115200);
   while (!Serial && millis() < 4000) {}
 
+  Wire.begin();  // warning will Fault the processor if we call qbutton.begin with wire without this call
+
+  // Lets try to see if we have a sparkfun Q button.
+#if __has_include(<SparkFun_Qwiic_Button.h>)
+  printk("Call qbutton.begin()\n");
+  qbutton_found = qbutton.begin(SFE_QWIIC_BUTTON_DEFAULT_ADDRESS, Wire);
+  printk("QButton begin: %u\n", qbutton_found);
+  if (qbutton_found) qbutton.LEDon(64);
+#endif
+// and keypad while we are at it...
+#if __has_include(<SparkFun_Qwiic_Keypad_Arduino_Library.h>)
+  qkeypad_found = qkeypad.begin();
+  printk("Qkeypad begin: %u\n", qkeypad_found);
+  if (qkeypad_found) MyKeyboard.registerQwiicKeypad(&qkeypad);
+#endif
+
+  // and joystick...
+#if __has_include(<SparkFun_Qwiic_Joystick_Arduino_Library.h>)
+  qjoystick_found = qjoystick.begin();
+  printk("Qjoystick begin: %u\n", qjoystick_found);
+  // sounds like first query always returns 0xffff...
+  if (qjoystick_found) {
+    qjoystick.getHorizontal();
+    qjoystick.getVertical();
+    MyKeyboard.registerQwiicJoystick(&qjoystick);
+  }
+#endif
+
+  // and don't forget Modulino
+#if __has_include(<Arduino_Modulino.h>)
+  Modulino.begin();
+  // Detect and connect to buttons module
+  mbuttons_found = mbuttons.begin();
+  printk("MButtons begin: %u\n", mbuttons_found);
+  if (mbuttons_found) MyKeyboard.registerModulinoButtons(&mbuttons);
+
+  mjoystick_found = mjoystick.begin();
+  printk("MJoystick begin: %u\n", mjoystick_found);
+  if (mjoystick_found) MyKeyboard.registerModulinoJoystick(&mjoystick);
+
+#endif
 
   tft.begin();
   tft.setRotation(0);  // Landscape (480x320)
@@ -302,7 +378,7 @@ void setup() {
   }
   appState = (g_weather_time_zone.length() == 0) ? FETCH_MAP_CITY_TO_LOCATION : FETCH_CURRENT;
 
-#ifdef USE_GT911_TOUCH
+#if __has_include(<Arduino_GigaDisplayTouch.h>)
   if (ts.begin()) {
     printk("Touch controller init - OK\n");
   } else {
@@ -311,9 +387,10 @@ void setup() {
       ;
   }
 
-#endif
   // Initialize the touch screen mapping...
-  //GigaDisplayTouchMap::setScreeninfo(1, tft.width(), tft.height());
+  GigaDisplayTouchMap::setScreeninfo(1, tft.width(), tft.height());
+  MyKeyboard.registerTouchCB(&mykeyboard_touch_cb);
+#endif
 
   MyKeyboard.init(COLOR_BLACK, COLOR_WHITE, COLOR_BLUE, COLOR_DARKGREY, COLOR_DARKGREY, COLOR_NAVY, COLOR_BLACK, &FONT_BUTTON);
   // optional methods
@@ -321,18 +398,24 @@ void setup() {
   // #define MAX_KEYBOARD_CHARS 18
   // change input display color
   MyKeyboard.setDisplayColor(COLOR_WHITE, COLOR_BLUE);
-
-  // Lets try to see if we have a sparkfun Q button.
-  printk("Call qbutton.begin()\n");
-  Wire.begin();  // warning will Fault the processor if we call qbutton.begin with wire without this call
-  qbutton_found = qbutton.begin(SFE_QWIIC_BUTTON_DEFAULT_ADDRESS, Wire);
-  printk("QButton begin: %u\n", qbutton_found);
-  if (qbutton_found) qbutton.LEDon(64);
-
-  // and keypad while we are at it...
-  qkeypad_found = qkeypad.begin();
-  printk("Qkeypad begin: %u\n", qkeypad_found);
 }
+
+#if __has_include(<Arduino_GigaDisplayTouch.h>)
+bool mykeyboard_touch_cb(int &x, int &y) {
+  uint8_t contacts;
+  GDTpoint_t points[5];
+
+  extern Arduino_GigaDisplayTouch ts;
+  contacts = ts.getTouchPoints(points);
+
+  if (contacts > 0) {
+    GigaDisplayTouchMap::mapTouchPoint(points[0].x, points[0].y, x, y);
+    return true;
+  }
+
+  return false;
+}
+#endif
 
 #ifndef USE_ETHERNET
 void printWifiStatus() {
@@ -341,48 +424,34 @@ void printWifiStatus() {
 
   // print your board's IP address:
   IPAddress ip = WiFi.localIP();
-  printk("IP Address: %s\n", ip);
+  printk("IP Address: %s\n", ip.toString().c_str());
+
+  IPAddress ip_gateway = WiFi.gatewayIP();
+  printk("Gateway IP Address: %s\n", ip_gateway.toString().c_str());
+
+  //ip = WiFi.dnsServerIP();
+  //printk("DNS Server IP Address: %s\n", ip.toString().c_str());
+  // try to set dns to gateway...
+  //WiFi.setDnsServerIP(ip_gateway);
+  //ip = WiFi.dnsServerIP();
+  //printk("changed DNS Server IP Address: %s\n", ip.toString().c_str());
+
+
 
   // print the received signal strength:
   long rssi = WiFi.RSSI();
-  printk("signal strength (RSSI): %s dBm\n", rssi);
+  printk("signal strength (RSSI): %ld dBm\n", rssi);
 }
 #endif
 
+
+//=============================================================================
+// Main Loop
+//=============================================================================
 void loop() {
-  if (qbutton_found) {
-    if (qbutton.hasBeenClicked()) {
-      tft.fillScreen(COLOR_BG);
-      SetTFTFont(&FreeSans10pt7b);
-      tft.setTextColor(COLOR_YELLOW);
-      tft.setCursor(20, 20);
-      tft.println("QButton pressed - try OTA");
-      if (!TryOTAUpdate(client, __FILE__, &tft, false)) {
-        tft.fillScreen(COLOR_BG);
-      }
-      qbutton.clearEventBits();
-    }
-  }
-  if (qkeypad_found) {
-    qkeypad.updateFIFO();  // necessary for keypad to pull button from stack to readable register
-    char button = qkeypad.getButton();
-    switch (button) {
-      case '*': 
-        showKeyboard();
-        break;
-      case '0':
-         showMainDashboard();
-         break;
         
-      case '1':
-      case '2':
-      case '3':
-      case '4':
-      case '5':
-        showDayDetailScreen(button - '1');
-        break;
-    }
-  }
+  // First check and process any input devices
+  check_and_process_input_devices();
 
   switch (appState) {
     case FETCH_MAP_CITY_TO_LOCATION:
@@ -463,6 +532,7 @@ void loop() {
     case READ_AIR_QUALITY:
       if (processIncomingStream(printAirQualityData)) {
         drawWeatherDashboard();
+
         printk("All data successfully fetched!\n");
         printk("Enter City name:\n");
         appState = DONE_APP;
@@ -476,6 +546,56 @@ void loop() {
       break;
   }
 
+#if __has_include(<Arduino_GigaDisplayTouch.h>)
+  uint8_t contacts;
+  GDTpoint_t points[5];
+
+  contacts = ts.getTouchPoints(points);
+
+  if (contacts > 0) {
+    int touchX;
+    int touchY;
+    GigaDisplayTouchMap::mapTouchPoint(points[0].x, points[0].y, touchX, touchY);
+    //int touchX = points[0].x;
+    //int touchY = points[0].y;
+
+    // STATE 1: Processing touches on the Main Dashboard
+    if (currentScreen == SCREEN_MAIN) {
+      int selectedDay = getTouchedForecastCard(touchX, touchY);
+      if (selectedDay != -1) {
+        Serial_printf("Opening Detail View for Day %d\n", selectedDay);
+        showDayDetailScreen(selectedDay);
+        delay(300);  // Debounce touch
+      }
+#if defined(USE_KEYBOARD)
+      if (isKeyboardClicked(touchX, touchY)) {
+        // Make sure touch is released before we go to the keyboard
+        while ((contacts = ts.getTouchPoints(points)) > 0) {}
+
+
+        if (showKeyboard()) {
+          return;  // new city typed in.
+        }
+      }
+#endif
+    }
+
+    // STATE 2: Processing touches on the Detail Screen
+    else if (currentScreen == SCREEN_DETAIL) {
+      if (isBackButtonClicked(touchX, touchY)) {
+        Serial.println("Back Button Pressed! Returning to Main Dashboard...");
+        showMainDashboard();
+        delay(300);  // Debounce touch
+      }
+    } else if (currentScreen == SCREEN_KEYBOARD) {
+      if (isBackButtonClicked(touchX, touchY)) {
+        //Serial.println("Back Button Pressed! Returning to Main Dashboard...");
+        showMainDashboard();
+        delay(50);  // Debounce touch
+      }
+    }
+  }
+#endif
 
   if (Serial.available()) {
     g_weather_city = Serial.readString();
@@ -495,8 +615,221 @@ void loop() {
   }
 }
 
+//=============================================================================
+// Check and process any buttons and other input devices
+//=============================================================================
+void check_and_process_input_devices() {
+#if __has_include(<SparkFun_Qwiic_Button.h>)
+  if (qbutton_found) {
+    if (qbutton.hasBeenClicked()) {
+      try_ota_update();
+      qbutton.clearEventBits();
+    }
+  }
+#endif
 
+#if __has_include(<Arduino_Modulino.h>)
+  if (mbuttons_found) {
+    if (mbuttons.update()) {
+      // use mbutton 0 as action button.
+      if (mbuttons.justPressed(0)) {
+        if (mbuttons.isPressed(2) && mbuttons.isPressed(1)) {
+          try_ota_update();
+        } else {
+          switch (selRegion) {
+            case SEL_CURRENT:
+              showMainDashboard();
+              break;
+            case SEL_DAY1:
+            case SEL_DAY2:
+            case SEL_DAY3:
+            case SEL_DAY4:
+            case SEL_DAY5:
+              showDayDetailScreen((int)(selRegion - SEL_DAY1));
+              selRegion = SEL_CURRENT;
+              break;
+            case SEL_KEYBOARD:
+              showKeyboard();
+              break;
+            default:
+              break;
+          }
+        }
+      } else if (mbuttons.justPressed(1)) {
+        SelectedRegion sel_new = (selRegion == SEL_LAST) ? SEL_CURRENT : (SelectedRegion)((int)selRegion + 1);
+        setSelectedRegion(sel_new);
+      }
+    }
+  }
+
+  if (mjoystick_found) {
+    static uint32_t last_joystick_change_ms;
+    static uint8_t prev_button_pressed = 0;
+    const static uint16_t JOYSTICK_REPEAT_TIME_MS = 500;
+
+    // See if button was just pressed:
+    mjoystick.update();
+    bool button_pressed = mjoystick.isPressed();
+    if (button_pressed && !prev_button_pressed) {
+      //printk("mbutton just pressed: %d\n", selRegion);
+      switch (selRegion) {
+        case SEL_CURRENT:
+          showMainDashboard();
+          break;
+        case SEL_DAY1:
+        case SEL_DAY2:
+        case SEL_DAY3:
+        case SEL_DAY4:
+        case SEL_DAY5:
+          showDayDetailScreen((int)(selRegion - SEL_DAY1));
+          selRegion = SEL_CURRENT;
+          break;
+        case SEL_KEYBOARD:
+          showKeyboard();
+          break;
+        default:
+          break;
+      }
+    }
+    prev_button_pressed = button_pressed;
+
+    if ((millis() - last_joystick_change_ms) > JOYSTICK_REPEAT_TIME_MS) {
+      int8_t x = mjoystick.getX();
+      int8_t y = mjoystick.getY();
+      //if (x || y) printk("%d, %d\n", x, y);
+      SelectedRegion sel_new;
+      if (x <= -64) {
+        if (selRegion <= SEL_CURRENT) sel_new = SEL_KEYBOARD;
+        else sel_new = (SelectedRegion)((int)selRegion - 1);
+        setSelectedRegion(sel_new);
+        last_joystick_change_ms = millis();
+
+      } else if (x >= 64) {
+        if (selRegion >= SEL_LAST) sel_new = SEL_CURRENT;
+        else sel_new = (SelectedRegion)((int)selRegion + 1);
+        setSelectedRegion(sel_new);
+        last_joystick_change_ms = millis();
+      }
+
+      if (y <= -64) {
+        if (selRegion <= SEL_CURRENT) sel_new = SEL_KEYBOARD;
+        else sel_new = (SelectedRegion)((int)selRegion - 1);
+        setSelectedRegion(sel_new);
+        last_joystick_change_ms = millis();
+      } else if (y >= 64) {
+        if (selRegion == SEL_LAST) sel_new = SEL_CURRENT;
+        else sel_new = (SelectedRegion)((int)selRegion + 1);
+        last_joystick_change_ms = millis();
+      }
+    }
+  }
+
+#endif
+
+#if __has_include(<SparkFun_Qwiic_Joystick_Arduino_Library.h>)
+  if (qjoystick_found) {
+    static uint32_t last_joystick_change_ms;
+    static uint8_t prev_button_pressed = 0;
+    const static uint16_t JOYSTICK_REPEAT_TIME_MS = 500;
+
+    // See if button was just pressed:
+    bool button_pressed = qjoystick.getButton();
+    if (button_pressed && !prev_button_pressed) {
+      switch (selRegion) {
+        case SEL_CURRENT:
+          showMainDashboard();
+          break;
+        case SEL_DAY1:
+        case SEL_DAY2:
+        case SEL_DAY3:
+        case SEL_DAY4:
+        case SEL_DAY5:
+          showDayDetailScreen((int)(selRegion - SEL_DAY1));
+          selRegion = SEL_CURRENT;
+          break;
+        case SEL_KEYBOARD:
+          showKeyboard();
+          break;
+        default:
+          break;
+      }
+    }
+    prev_button_pressed = button_pressed;
+
+    if ((millis() - last_joystick_change_ms) > JOYSTICK_REPEAT_TIME_MS) {
+      uint16_t x = qjoystick.getHorizontal();
+      uint16_t y = qjoystick.getVertical();
+      SelectedRegion sel_new;
+      if (x <= 256) {
+        if (selRegion <= SEL_CURRENT) sel_new = SEL_KEYBOARD;
+        else sel_new = (SelectedRegion)((int)selRegion - 1);
+        setSelectedRegion(sel_new);
+        last_joystick_change_ms = millis();
+
+      } else if (x >= 768) {
+        if (selRegion == SEL_LAST) sel_new = SEL_CURRENT;
+        else sel_new = (SelectedRegion)((int)selRegion + 1);
+        setSelectedRegion(sel_new);
+        last_joystick_change_ms = millis();
+      }
+
+      if (y <= 256) {
+        if (selRegion == SEL_CURRENT) sel_new = SEL_KEYBOARD;
+        else sel_new = (SelectedRegion)((int)selRegion - 1);
+        setSelectedRegion(sel_new);
+        last_joystick_change_ms = millis();
+      } else if (y >= 768) {
+        if (selRegion == SEL_KEYBOARD) sel_new = SEL_CURRENT;
+        else sel_new = (SelectedRegion)((int)selRegion + 1);
+        last_joystick_change_ms = millis();
+      }
+    }
+  }
+#endif
+
+#if __has_include(<SparkFun_Qwiic_Keypad_Arduino_Library.h>)
+  if (qkeypad_found) {
+    qkeypad.updateFIFO();  // necessary for keypad to pull button from stack to readable register
+    char button = qkeypad.getButton();
+    switch (button) {
+      case '*':
+        showKeyboard();
+        break;
+      case '0':
+        showMainDashboard();
+        break;
+
+      case '1':
+      case '2':
+      case '3':
+      case '4':
+      case '5':
+        showDayDetailScreen(button - '1');
+        break;
+    }
+  }
+#endif
+}
+
+//=============================================================================
+// Try to udatee the program
+//=============================================================================
+void try_ota_update() {
+  tft.fillScreen(COLOR_BG);
+  SetTFTFont(&FreeSans10pt7b);
+  tft.setTextColor(COLOR_YELLOW);
+  tft.setCursor(20, 20);
+  tft.println("Try OTA");
+  if (!TryOTAUpdate(client, __FILE__, &tft, false)) {
+    delay(1000);
+    tft.fillScreen(COLOR_BG);
+    showMainDashboard();
+  }
+}
+
+//=============================================================================
 // Returns card index (0 to 4) if pressed, or -1 if touch is outside cards
+//=============================================================================
 int getTouchedForecastCard(int touchX, int touchY) {
   int colWidth = 140;
   int startX = 20;
@@ -515,4 +848,25 @@ int getTouchedForecastCard(int touchX, int touchY) {
 
   return -1;  // No forecast card touched
 }
+bool isBackButtonClicked(int touchX, int touchY) {
+  // Matches full-width bottom bar: fillRoundRect(20, 410, 760, 55, 10, COLOR_WHITE)
+  int btnX = 20;
+  int btnY = 410;
+  int btnW = 760;
+  int btnH = 55;
 
+  return (touchX >= btnX && touchX <= (btnX + btnW) && touchY >= btnY && touchY <= (btnY + btnH));
+}
+
+#if defined(USE_KEYBOARD)
+bool isKeyboardClicked(int touchX, int touchY) {
+  //Serial.print(touchX); Serial.print(", "); Serial.println(touchY);
+
+  int btnX = 700;
+  int btnY = 0;
+  int btnW = 100;
+  int btnH = 28;
+
+  return (touchX >= btnX && touchX <= (btnX + btnW) && touchY >= btnY && touchY <= (btnY + btnH));
+}
+#endif  //end keyboard

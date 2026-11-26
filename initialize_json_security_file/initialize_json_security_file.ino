@@ -22,13 +22,13 @@ struct WeatherData {
 void setup() {
   Serial.begin(115200);
   while (!Serial && millis() < 5000) {}
+  printk("Setup after !Serial\n");
   read_or_initialize_json_security_file();
   write_json_security_and_location_file();
 
 }
 
 void loop() {
-  Serial.println()
 
 }
 
