@@ -1,3 +1,5 @@
+#include <elapsedMillis.h>
+
 //=============================================================================
 // A Weather display app for the Arduino GIGA board and GIGA Display shield
 // that runs on the Arduino Zephyr setup (Boards->Arduino Zephyr Boards)
@@ -51,18 +53,23 @@
 // Warning: There are no guarantees or warrantees with this sketch.
 // Use it at your own risk or hopefully fun.
 //=============================================================================
+#if defined(ARDUINO_PORTENTA_H7_M7)
+// GIGA does not support WIFI
 #define USE_ETHERNET
+#define USE_BOTH_ETHERNET_WIFI  // define both for this one.
+#endif
 
 #include <SPI.h>
 
 #include <ZephyrClient.h>
 #include <zephyr/fs/fs.h>
-#ifdef USE_ETHERNET
+#if defined(USE_ETHERNET)
 #include "ZephyrEthernet.h"
 // Set the static IP address to use if the DHCP fails to assign
 IPAddress ip(192, 168, 2, 177);
 IPAddress myDns(192, 168, 2, 1);
-#else
+#endif
+#if !defined(USE_ETHERNET) || defined(USE_BOTH_ETHERNET_WIFI)
 #include <WiFi.h>
 #endif
 #include <ArduinoJson.h>
@@ -105,33 +112,32 @@ void Serial_printf(const char *format, ...) {
   Serial.write(buffer, cb_ret);
 }
 
-
-/*************************************************/
-void setup() {
-  pinMode(LED_BUILTIN, OUTPUT);
-  digitalWrite(LED_BUILTIN, HIGH);
-  Serial.begin(115200);
-  while (!Serial && millis() < 4000) {}
-  delay(1000); // give some time to start up after
-
-
-// in Zephyr system check if Ethernet is ready before proceeding to initialize
+//=============================================================================
+// connectToEthernet
+//=============================================================================
+bool connectToEthernet() {
 #ifdef USE_ETHERNET
+  elapsedMillis em;
+  em = 0;
+  Serial.println("Ethernet check for link on status");
+  Serial.println("Waiting for link on");
   while (Ethernet.linkStatus() != LinkON) {
-    Serial.println("Waiting for link on");
+    Serial.print(".");
+    if (em > 1000) {
+      Serial.println();
+      return false;
+    }
     delay(100);
   }
 
   // start the Ethernet connection:
-  Serial.println("Initialize Ethernet with DHCP:");
+  Serial.println("\nInitialize Ethernet with DHCP");
   if (Ethernet.begin() == 0) {
     Serial.println("Failed to configure Ethernet using DHCP");
     // Check for Ethernet hardware present
     if (Ethernet.hardwareStatus() == EthernetNoHardware) {
-      Serial.println("Ethernet shield was not found.  Sorry, can't run without hardware. :(");
-      while (true) {
-        delay(1);  // do nothing, no point running without Ethernet hardware
-      }
+      Serial.println("Ethernet was not found.  Sorry, can't run without hardware. :(");
+      return false;
     }
     if (Ethernet.linkStatus() == LinkOFF) {
       Serial.println("Ethernet cable is not connected.");
@@ -142,10 +148,26 @@ void setup() {
     Serial.print("  DHCP assigned IP ");
     Serial.println(Ethernet.localIP());
   }
-
+  return true;
 #else
+  return false;
+#endif
+}
+
+//=============================================================================
+// connectToWiFi
+//=============================================================================
+bool connectToWiFi() {
+#if !defined(USE_ETHERNET) || defined(USE_BOTH_ETHERNET_WIFI)
   int status = WL_IDLE_STATUS;
-  Serial.print("Network: ");
+  Serial.println("Try WiFi: ");
+
+  // check for the WiFi module:
+  if (WiFi.status() == WL_NO_SHIELD) {
+    Serial.println("Communication with WiFi module failed!");
+    // don't continue
+    return false;
+  }
 
   if (strlen(g_wifi_ssid) == 0) {
     get_string("Enter WiFi network SSid:", g_wifi_ssid);
@@ -155,14 +177,6 @@ void setup() {
 
   if (strlen(g_wifi_password) == 0) {
     get_string("Enter WiFi network Password:", g_wifi_password);
-  }
-
-  // check for the WiFi module:
-  if (WiFi.status() == WL_NO_SHIELD) {
-    Serial.println("Communication with WiFi module failed!");
-    // don't continue
-    while (true)
-      ;
   }
 
   // attempt to connect to Wifi network:
@@ -182,7 +196,54 @@ void setup() {
   IPAddress ip = WiFi.localIP();
   Serial.print("IP Address: ");
   Serial.println(ip);
+  return true;
+#else
+  return false;
 #endif
+}
+
+//=============================================================================
+// Setup
+//=============================================================================
+void setup() {
+  pinMode(LED_BUILTIN, OUTPUT);
+  digitalWrite(LED_BUILTIN, HIGH);
+  Serial.begin(115200);
+  while (!Serial && millis() < 4000) {}
+  delay(1000);  // give some time to start up after
+
+
+  // in Zephyr system check if Ethernet is ready before proceeding to initialize
+  // first try to connect to ethernet
+  while (true) {
+    if (connectToEthernet()) break;
+
+    // if that fails try to connect to Wifi
+    if (connectToWiFi()) break;
+
+    // loop until we connect or not...
+    while (true) {
+      if (Serial.available()) {
+        int ich = Serial.read();
+        if (ich == '#') {
+          // lets try OTA update
+          Serial.println("OTA update requested");
+          TryOTAUpdate(client, __FILE__, &Serial, false);
+        }
+        while (Serial.read() != -1) {}
+        Serial.println("Try to connect again");
+        g_wifi_ssid[0] = 0x0;
+        g_wifi_password[0] = 0x0;
+
+        break;
+      }
+      digitalWrite(LED_BUILTIN, HIGH);
+      delay(500);
+      digitalWrite(LED_BUILTIN, LOW);
+      delay(500);
+    }
+  }
+
   appState = FETCH_MAP_CITY_TO_LOCATION;
 }
 
@@ -191,6 +252,7 @@ void get_string(const char *prompt, char *str) {
   Serial.println(prompt);
   int ich;
   while ((ich = Serial.read()) == -1) {}
+
   while (ich >= ' ') {
     *str++ = ich;
     ich = Serial.read();

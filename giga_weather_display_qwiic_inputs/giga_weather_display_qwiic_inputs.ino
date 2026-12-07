@@ -70,8 +70,14 @@
 #endif
 //=============================================================================
 #define USE_KEYBOARD
+
+#if defined(ARDUINO_PORTENTA_H7_M7)
+//#define PORTENTA_USE_GIGA_DISPLAY
 //#define USE_ETHERNET
+#endif
+
 #define USE_JSON_SECURITY_FILE
+
 
 #include <SPI.h>
 
@@ -190,7 +196,7 @@ enum {
   FONT_20_BOLD
 };
 
-#if defined(ARDUINO_PORTENTA_H7_M7)
+#if defined(ARDUINO_PORTENTA_H7_M7) && ! defined(PORTENTA_USE_GIGA_DISPLAY)
 ArduinoUSBCVideo_GFX tft;
 #else
 GigaDisplay_GFX tft;
@@ -307,7 +313,7 @@ void setup() {
 #endif
 
   tft.begin();
-#if defined(ARDUINO_PORTENTA_H7_M7)
+#if defined(ARDUINO_PORTENTA_H7_M7) && ! defined(PORTENTA_USE_GIGA_DISPLAY)
   tft.setRotation(0);  // Landscape (1024x768)
 #else
   tft.setRotation(1);  // Landscape (800, 490)
