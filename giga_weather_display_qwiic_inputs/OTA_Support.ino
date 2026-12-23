@@ -3,8 +3,8 @@
 #define STAGING_PATH_SKETCH CONFIG_OTA_SKETCH_UPDATE_PATH CONFIG_OTA_SKETCH_TEMP_PATH_POSTFIX
 #define STAGING_PATH_LOADER CONFIG_OTA_LOADER_UPDATE_PATH CONFIG_OTA_LOADER_TEMP_PATH_POSTFIX
 
-//const char server_ota[] = "Kurt_XPS8950";
-const char server_ota[] = "192.168.2.231";  //"10.10.10.10";
+const char server_ota[] = "Kurt_XPS8950";
+//const char server_ota[] = "192.168.2.230";  //"10.10.10.10";
 const uint16_t port_ota = 8000;
 //char *path = "/UPDATE.bin";
 
@@ -90,8 +90,11 @@ static long httpGet(Client &c, const char *host, uint16_t port_ota,
       continue;
     }
 
-    if (fs_write(out, buf, got) != got) {
-      status_print->println("Filesystem write failed");
+    int fs_wrote;
+    // status_print->println(got);
+    if ((fs_wrote = fs_write(out, buf, got)) != got) {
+      status_print->println("Filesystem write failed: ");
+      status_print->println(fs_wrote);
       c.stop();
       return -1;
     }

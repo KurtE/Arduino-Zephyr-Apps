@@ -210,7 +210,9 @@ uint16_t ScreenLeft = 9, ScreenRight = 790, ScreenTop = 15, ScreenBottom = 472;
 
 /*************************************************/
 //#define Serial_printf printk
-#if 1
+#if defined(ARDUINO_PORTENTA_H7_M7) && ! defined(PORTENTA_USE_GIGA_DISPLAY)
+#define Serial_printf printk
+#else
 void Serial_printf(const char *format, ...) {
   char buffer[256];
   va_list ap;
@@ -274,22 +276,22 @@ void setup() {
 
   // Lets try to see if we have a sparkfun Q button.
 #if __has_include(<SparkFun_Qwiic_Button.h>)
-  printk("Call qbutton.begin()\n");
+  Serial_printf("Call qbutton.begin()\n");
   qbutton_found = qbutton.begin(SFE_QWIIC_BUTTON_DEFAULT_ADDRESS, Wire);
-  printk("QButton begin: %u\n", qbutton_found);
+  Serial_printf("QButton begin: %u\n", qbutton_found);
   if (qbutton_found) qbutton.LEDon(64);
 #endif
 // and keypad while we are at it...
 #if __has_include(<SparkFun_Qwiic_Keypad_Arduino_Library.h>)
   qkeypad_found = qkeypad.begin();
-  printk("Qkeypad begin: %u\n", qkeypad_found);
+  Serial_printf("Qkeypad begin: %u\n", qkeypad_found);
   if (qkeypad_found) MyKeyboard.registerQwiicKeypad(&qkeypad);
 #endif
 
   // and joystick...
 #if __has_include(<SparkFun_Qwiic_Joystick_Arduino_Library.h>)
   qjoystick_found = qjoystick.begin();
-  printk("Qjoystick begin: %u\n", qjoystick_found);
+  Serial_printf("Qjoystick begin: %u\n", qjoystick_found);
   // sounds like first query always returns 0xffff...
   if (qjoystick_found) {
     qjoystick.getHorizontal();
@@ -303,11 +305,11 @@ void setup() {
   Modulino.begin();
   // Detect and connect to buttons module
   mbuttons_found = mbuttons.begin();
-  printk("MButtons begin: %u\n", mbuttons_found);
+  Serial_printf("MButtons begin: %u\n", mbuttons_found);
   if (mbuttons_found) MyKeyboard.registerModulinoButtons(&mbuttons);
 
   mjoystick_found = mjoystick.begin();
-  printk("MJoystick begin: %u\n", mjoystick_found);
+  Serial_printf("MJoystick begin: %u\n", mjoystick_found);
   if (mjoystick_found) MyKeyboard.registerModulinoJoystick(&mjoystick);
 
 #endif
@@ -355,20 +357,24 @@ void setup() {
     Serial_printf("  DHCP assigned IP %s\n", Ethernet.localIP().toString().c_str());
   }
 
+  IPAddress ip = Ethernet.dnsServerIP();
+  Serial.print("DNS Server IP Address:n");
+  Serial.println(ip.toString().c_str());
+
 #else
-  printk("Network: %s\n", g_wifi_ssid);
+  Serial_printf("Network: %s\n", g_wifi_ssid);
 
   if (strlen(g_wifi_password) == 0) {
-    printk("Enter WiFi network Password:\n");
+    Serial_printf("Enter WiFi network Password:\n");
     Serial.setTimeout(10000);
     String password_string = Serial.readString();
     password_string.trim();
     password_string.toCharArray(g_wifi_password, password_string.length() + 1);
-    printk("<%s>\n", g_wifi_password);
+    Serial_printf("<%s>\n", g_wifi_password);
   }
   // check for the WiFi module:
   if (WiFi.status() == WL_NO_SHIELD) {
-    printk("Communication with WiFi module failed!\n");
+    Serial_printf("Communication with WiFi module failed!\n");
     // don't continue
     while (true)
       ;
@@ -377,7 +383,7 @@ void setup() {
   // attempt to connect to Wifi network:
   uint32_t time_before_wifi_begin = millis();
   while (true) {
-    printk("Attempting to connect to WiFi: %s\n", g_wifi_ssid);
+    Serial_printf("Attempting to connect to WiFi: %s\n", g_wifi_ssid);
     // Connect to WPA/WPA2 network. Change this line if using open or WEP network:
     status = WiFi.begin(g_wifi_ssid, g_wifi_password);
     // wait 3 seconds for connection:
@@ -385,9 +391,9 @@ void setup() {
     delay(3000);
   }
   // print your board's IP address:
-  printk("Time elapsed in WiFi.begin loop in ms: %u\n", (uint32_t)(millis() - time_before_wifi_begin));
+  Serial_printf("Time elapsed in WiFi.begin loop in ms: %u\n", (uint32_t)(millis() - time_before_wifi_begin));
   IPAddress ip = WiFi.localIP();
-  printk("IP Address: %s\n", ip.toString().c_str());
+  Serial_printf("IP Address: %s\n", ip.toString().c_str());
   printWifiStatus();
 
 #endif
@@ -399,9 +405,9 @@ void setup() {
 
 #if __has_include(<Arduino_GigaDisplayTouch.h>)
   if (ts.begin()) {
-    printk("Touch controller init - OK\n");
+    Serial_printf("Touch controller init - OK\n");
   } else {
-    printk("Touch controller init - FAILED\n");
+    Serial_printf("Touch controller init - FAILED\n");
     while (1)
       ;
   }
@@ -439,27 +445,27 @@ bool mykeyboard_touch_cb(int &x, int &y) {
 #ifndef USE_ETHERNET
 void printWifiStatus() {
   // print the SSID of the network you're attached to:
-  printk("SSID: %s\n", WiFi.SSID());
+  Serial_printf("SSID: %s\n", WiFi.SSID());
 
   // print your board's IP address:
   IPAddress ip = WiFi.localIP();
-  printk("IP Address: %s\n", ip.toString().c_str());
+  Serial_printf("IP Address: %s\n", ip.toString().c_str());
 
   IPAddress ip_gateway = WiFi.gatewayIP();
-  printk("Gateway IP Address: %s\n", ip_gateway.toString().c_str());
+  Serial_printf("Gateway IP Address: %s\n", ip_gateway.toString().c_str());
 
   //ip = WiFi.dnsServerIP();
-  //printk("DNS Server IP Address: %s\n", ip.toString().c_str());
+  //Serial_printf("DNS Server IP Address: %s\n", ip.toString().c_str());
   // try to set dns to gateway...
   //WiFi.setDnsServerIP(ip_gateway);
   //ip = WiFi.dnsServerIP();
-  //printk("changed DNS Server IP Address: %s\n", ip.toString().c_str());
+  //Serial_printf("changed DNS Server IP Address: %s\n", ip.toString().c_str());
 
 
 
   // print the received signal strength:
   long rssi = WiFi.RSSI();
-  printk("signal strength (RSSI): %ld dBm\n", rssi);
+  Serial_printf("signal strength (RSSI): %ld dBm\n", rssi);
 }
 #endif
 
@@ -474,11 +480,11 @@ void loop() {
 
   switch (appState) {
     case FETCH_MAP_CITY_TO_LOCATION:
-      printk("\n[0/3] Map City to Location...\n");
+      Serial_printf("\n[0/3] Map City to Location...\n");
       if (sendMapCityRequest()) {
         appState = READ_MAP_CITY_TO_LOCATION;
       } else {
-        printk("Connection failed.\n");
+        Serial_printf("Connection failed.\n");
         appState = DONE_APP;
       }
       break;
@@ -491,11 +497,11 @@ void loop() {
       break;
 
     case FETCH_CURRENT:
-      printk("\n[1/3] Requesting Current Weather...\n");
+      Serial_printf("\n[1/3] Requesting Current Weather...\n");
       if (sendCurrentRequest()) {
         appState = READ_CURRENT;
       } else {
-        printk("Connection failed.\n");
+        Serial_printf("Connection failed.\n");
         appState = DONE_APP;
       }
       break;
@@ -507,11 +513,11 @@ void loop() {
       break;
 
     case FETCH_HOURLY:
-      printk("\n[2/3] Requesting Hourly Forecast...\n");
+      Serial_printf("\n[2/3] Requesting Hourly Forecast...\n");
       if (sendHourlyRequest()) {
         appState = READ_HOURLY;
       } else {
-        printk("Connection failed.\n");
+        Serial_printf("Connection failed.\n");
         appState = DONE_APP;
       }
       break;
@@ -523,11 +529,11 @@ void loop() {
       break;
 
     case FETCH_DAILY:
-      printk("\n[3/3] Requesting Daily Forecast...\n");
+      Serial_printf("\n[3/3] Requesting Daily Forecast...\n");
       if (sendDailyRequest()) {
         appState = READ_DAILY;
       } else {
-        printk("Connection failed.\n");
+        Serial_printf("Connection failed.\n");
         appState = DONE_APP;
       }
       break;
@@ -539,11 +545,11 @@ void loop() {
       break;
 
     case FETCH_AIR_QUALITY:
-      printk("\n[4/4] Requesting Air Quality...\n");
+      Serial_printf("\n[4/4] Requesting Air Quality...\n");
       if (sendAirQualityRequest()) {
         appState = READ_AIR_QUALITY;
       } else {
-        printk("Connection failed.\n");
+        Serial_printf("Connection failed.\n");
         appState = DONE_APP;
       }
       break;
@@ -552,8 +558,8 @@ void loop() {
       if (processIncomingStream(printAirQualityData)) {
         drawWeatherDashboard();
 
-        printk("All data successfully fetched!\n");
-        printk("Enter City name:\n");
+        Serial_printf("All data successfully fetched!\n");
+        Serial_printf("Enter City name:\n");
         appState = DONE_APP;
         g_last_cycle_time_ms = millis();
       }
@@ -620,7 +626,7 @@ void loop() {
     g_weather_city = Serial.readString();
     g_weather_city.trim();
     g_weather_city.replace(' ', '+');
-    printk("New City: %s\n", g_weather_city.c_str());
+    Serial_printf("New City: %s\n", g_weather_city.c_str());
     appState = FETCH_MAP_CITY_TO_LOCATION;
   }
 
@@ -628,7 +634,7 @@ void loop() {
   uint32_t delta_time = millis() - g_last_cycle_time_ms;
   if (g_weather_cycle_time_ms < (5 * 60 * 1000)) g_weather_cycle_time_ms = 5 * 60 * 1000;
   if (delta_time > g_weather_cycle_time_ms) {
-    printk("\n*** Start new read cycle ***\n");
+    Serial_printf("\n*** Start new read cycle ***\n");
     appState = (g_weather_time_zone.length() == 0) ? FETCH_MAP_CITY_TO_LOCATION : FETCH_CURRENT;
     g_last_cycle_time_ms = millis();  // don't keep hitting this
   }
@@ -641,8 +647,8 @@ void check_and_process_input_devices() {
 #if __has_include(<SparkFun_Qwiic_Button.h>)
   if (qbutton_found) {
     if (qbutton.hasBeenClicked()) {
-      try_ota_update();
       qbutton.clearEventBits();
+      try_ota_update();
     }
   }
 #endif
@@ -839,7 +845,12 @@ void try_ota_update() {
   tft.setTextColor(COLOR_YELLOW);
   tft.setCursor(20, 20);
   tft.println("Try OTA");
+
+  #if defined(ARDUINO_PORTENTA_H7_M7) && ! defined(PORTENTA_USE_GIGA_DISPLAY)
   if (!TryOTAUpdate(client, __FILE__, &tft, false)) {
+  #else
+  if (!TryOTAUpdate(client, __FILE__, &Serial, false)) {
+  #endif
     delay(1000);
     tft.fillScreen(COLOR_BG);
     showMainDashboard();
