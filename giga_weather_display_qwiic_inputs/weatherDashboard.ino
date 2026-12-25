@@ -263,8 +263,7 @@ void drawSelRegion(SelectedRegion sel, bool selected) {
       break;
 
     default:  // others do nothing
-      break; 
-
+      break;
   }
 }
 

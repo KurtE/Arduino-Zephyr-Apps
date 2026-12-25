@@ -56,7 +56,7 @@
 #if defined(ARDUINO_PORTENTA_H7_M7)
 // GIGA does not support WIFI
 #define USE_ETHERNET
-#define USE_BOTH_ETHERNET_WIFI  // define both for this one.
+//#define USE_BOTH_ETHERNET_WIFI  // define both for this one.
 #endif
 
 #include <SPI.h>
@@ -338,7 +338,7 @@ void loop() {
       break;
 
     case FETCH_DAILY:
-      Serial.println("\n[3/3] Requesting Daily Forecast...");
+      Serial.println("\n[3/5] Requesting Daily Forecast...");
       Serial.flush();
       if (sendDailyRequest()) {
         appState = READ_DAILY;
@@ -350,12 +350,28 @@ void loop() {
 
     case READ_DAILY:
       if (processIncomingStream(printDailyData)) {
-        appState = FETCH_AIR_QUALITY;
+        appState = FETCH_DAILY_SECOND_HALF;
       }
       break;
 
+    case FETCH_DAILY_SECOND_HALF:
+      Serial.println("\n[3/5] Requesting Daily Forecast...");
+      Serial.flush();
+      if (sendDailyRequestSecondHalf()) {
+        appState = READ_DAILY_SECOND_HALF;
+      } else {
+        Serial.println("Connection failed.");
+        appState = DONE_APP;
+      }
+      break;
+
+    case READ_DAILY_SECOND_HALF:
+      if (processIncomingStream(printDailyDataSecondHalf)) {
+        appState = FETCH_AIR_QUALITY;
+      }
+      break;
     case FETCH_AIR_QUALITY:
-      Serial.println("\n[4/4] Requesting Air Quality...");
+      Serial.println("\n[5/5] Requesting Air Quality...");
       if (sendAirQualityRequest()) {
         appState = READ_AIR_QUALITY;
       } else {

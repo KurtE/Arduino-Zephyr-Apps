@@ -1,4 +1,5 @@
 #define DAY_COUNT 5
+#define HOUR_COUNT (DAY_COUNT * 24)
 struct WeatherData {
   // Header / Current
   String location = "Loading...";
@@ -39,6 +40,17 @@ struct WeatherData {
   String dailySunrise[DAY_COUNT];
   String dailySunset[DAY_COUNT];
   int dailyHumidity[DAY_COUNT];
+
+  // Hourly data.
+  float hourly_temps[HOUR_COUNT];
+  uint8_t hourly_wmoCodes[HOUR_COUNT];
+  int hourly_pop[HOUR_COUNT];          // Precipitation Probability (%)
+  float hourly_rain[HOUR_COUNT];    // Rain (in)
+  float hourly_snow[HOUR_COUNT];    // Snow (in)
+  float hourly_wind[HOUR_COUNT];    // Max Wind (mph)
+  float hourly_gust[HOUR_COUNT];   // Max Gusts (mph)
+  float hourly_direction[HOUR_COUNT];   // Max Gusts (mph)
+  float hourly_pressure[HOUR_COUNT];
 
 } weather;
 
@@ -198,7 +210,7 @@ bool sendCurrentRequest() {
   client.print(resource.c_str());
   //client.print(" HTTP/1.0\r\nHost: api.open-meteo.com\r\nUser-Agent: Teensy-QNEthernet\r\nConnection: close\r\n\r\n");
   client.print(" HTTP/1.0\r\nHost: api.open-meteo.com\r\nConnection: close\r\n\r\n");
-  
+
   headerState = 0;
   headerComplete = false;
   error_in_deserializeJson = false;
@@ -218,17 +230,23 @@ bool sendHourlyRequest() {
   hourly.add("precipitation_probability");
   hourly.add("precipitation");
   hourly.add("rain");
+  hourly.add("wind_speed_10m");
+  hourly.add("wind_gusts_10m");
+  hourly.add("wind_direction_10m");
+  hourly.add("showers");
   hourly.add("snowfall");
   hourly.add("pressure_msl");
-  hourly.add("wind_speed_10m");
+  hourly.add("weather_code");
 
   params["timezone"] = g_weather_time_zone;
-  params["forecast_days"] = 1;
+  params["forecast_days"] = 5;
   params["wind_speed_unit"] = "mph";
   params["temperature_unit"] = "fahrenheit";
   params["precipitation_unit"] = "inch";
+  //params["pressure_msl_unit"] = "inHg";
 
   String resource = buildQueryString("/v1/forecast", params);
+  Serial.println(resource);
 
   client.print("GET ");
   client.print(resource.c_str());
@@ -237,7 +255,6 @@ bool sendHourlyRequest() {
 
   headerState = 0;
   headerComplete = false;
-  error_in_deserializeJson = false;
 
   return true;
 }
@@ -270,6 +287,45 @@ bool sendDailyRequest() {
   params["wind_speed_unit"] = "mph";
   params["temperature_unit"] = "fahrenheit";
   params["precipitation_unit"] = "inch";
+
+  Serial.println("before BuildQueryString");
+  Serial.flush();
+  String resource = buildQueryString("/v1/forecast", params);
+  Serial.println("After BuildQueryString");
+  Serial.flush();
+
+  client.print("GET ");
+  client.print(resource.c_str());
+  //client.print(" HTTP/1.0\r\nHost: api.open-meteo.com\r\nUser-Agent: Teensy-QNEthernet\r\nConnection: close\r\n\r\n");
+  client.print(" HTTP/1.0\r\nHost: api.open-meteo.com\r\nConnection: close\r\n\r\n");
+  headerState = 0;
+  headerComplete = false;
+  Serial.println("Exit sndDailyRequest");
+  Serial.flush();
+  return true;
+}
+
+bool sendDailyRequestSecondHalf() {
+  Serial.println("Enter sndDailyRequestSecondHalf");
+  Serial.flush();
+  client.stop();  // Clear existing socket
+  if (!client.connect(server, port)) return false;
+
+  JsonDocument params;
+  params["latitude"] = g_weather_latitude;
+  params["longitude"] = g_weather_longitude;
+  params["forecast_days"] = DAY_COUNT;
+  JsonArray daily = params["daily"].to<JsonArray>();
+
+  daily.add("wind_speed_10m_max");
+  daily.add("wind_direction_10m_dominant");
+  daily.add("sunrise");
+  daily.add("sunset");
+  daily.add("relative_humidity_2m_mean");
+
+  //params["timezone"] = "America/New_York";
+  params["timezone"] = g_weather_time_zone;
+  params["wind_speed_unit"] = "mph";
 
   String resource = buildQueryString("/v1/forecast", params);
 
@@ -366,28 +422,49 @@ void printHourlyData() {
   JsonArray hourlySnow = doc["hourly"]["snowfall"].as<JsonArray>();
   JsonArray hourlyPress = doc["hourly"]["pressure_msl"].as<JsonArray>();
   JsonArray hourlyWind = doc["hourly"]["wind_speed_10m"].as<JsonArray>();
+  JsonArray hourlyWindGusts = doc["hourly"]["wind_gusts_10m"].as<JsonArray>();
+  JsonArray hourlyWindDirection = doc["hourly"]["wind_direction_10m"].as<JsonArray>();
+  JsonArray hourlyCode = doc["hourly"]["weather_code"].as<JsonArray>();
 
+  // 1. SERIAL LOGGING TABLE
+  size_t hoursToPrint = hourlyTime.size();  //min(hourlyTime.size(), (size_t)24);
   if (hourlyTime.size() > 0) {
-    Serial_printf("\n========================================== HOURLY FORECAST ==========================================\n");
-    Serial_printf("   Time       Temp     PoP%%    Precipitation     Rain          Snow       Pressure     Wind\n");
-    Serial_printf("-----------------------------------------------------------------------------------------------------\n");
+    Serial.println("\n==================================================== HOURLY FORECAST ==================================================");
+    Serial.println("   Time       Temp     Code   PoP%    Precipitation     Rain          Snow       Pressure     Wind     Gusts  Direction");
+    Serial.println("------------------------------------------------------------------------------------------------------------------------");
 
-    size_t hoursToPrint = min(hourlyTime.size(), (size_t)24);
     for (size_t i = 0; i < hoursToPrint; i++) {
       const char* fullTime = hourlyTime[i];
       const char* timeOnly = (strlen(fullTime) >= 16) ? (fullTime + 11) : fullTime;
 
-      Serial_printf("   %-8s  %4.1f °F  %3d%%       %5.2f in      %5.2f in      %5.2f in      %4.1f    %4.1f mph\n",
+      Serial_printf("   %-8s  %4.1f °F     %1d  %3d%%       %5.2f in      %5.2f in      %5.2f in      %4.1f    %4.1f mph  %4.1f mph   %2.1f\n",
                     timeOnly,
                     hourlyTemp[i].as<double>(),
+                    hourlyCode[i].as<int>(),
                     hourlyProb[i].as<int>(),
                     hourlyPrecip[i].as<double>(),
                     hourlyRain[i].as<double>(),
                     hourlySnow[i].as<double>(),
                     hourlyPress[i].as<double>(),
-                    hourlyWind[i].as<double>());
+                    hourlyWind[i].as<double>(),
+                    hourlyWindGusts[i].as<double>(),
+                    hourlyWindDirection[i].as<double>());
     }
   }
+
+  // 2. STORE INTO STRUCT
+  for (size_t i = 0; i < hoursToPrint; i++) {
+    weather.hourly_temps[i] = hourlyTemp[i].as<float>();
+    weather.hourly_wmoCodes[i] = hourlyCode[i].as<int>();
+    weather.hourly_pop[i] = hourlyProb[i].as<int>();         // Precipitation Probability (%)
+    weather.hourly_rain[i] = hourlyRain[i].as<float>();    // Rain (in)
+    weather.hourly_snow[i] = hourlySnow[i].as<float>();    // Snow (in)
+    weather.hourly_wind[i] = hourlyWind[i].as<float>();    // Max Wind (mph)
+    weather.hourly_gust[i] = hourlyWindGusts[i].as<float>();   // Max Gusts (mph)
+    weather.hourly_direction[i] = hourlyWindDirection[i].as<float>();   // Max Gusts (mph)
+    weather.hourly_pressure[i] = hourlyPress[i].as<float>();
+  }
+
 }
 
 void printDailyData() {
@@ -523,7 +600,41 @@ bool processIncomingStream(void (*outputFunc)()) {
       }
 
       doc.clear();
+#if 0
       DeserializationError error = deserializeJson(doc, client);
+#else
+      #define JSON_BUFFER_SIZE (10*1024)
+      DeserializationError error = DeserializationError(DeserializationError::NoMemory);
+      char *json_buffer = (char*)malloc(JSON_BUFFER_SIZE);
+      if (json_buffer != nullptr) {
+        int bracket_level = 0;
+        int buffer_index = 0;
+        
+        // see if we can read the reply into a buffer
+        for(;;) {
+          while (client.available() > 0) {
+            char c = client.read();
+            if (buffer_index < JSON_BUFFER_SIZE) {
+              json_buffer[buffer_index++] = c;
+            }
+            if (c == '{') bracket_level++;
+            if (c == '}') bracket_level--;
+          }
+          Serial_printf("  %d - %d\n", buffer_index, bracket_level);
+          if (bracket_level == 0) break; // hopefully fully read in.
+
+          // should be more coming, wait some 
+          uint32_t start = millis();
+          while (client.available() == 0 && (millis() - start < 1000)) {
+            delay(10);
+          }
+          if (!client.available()) break;  // did not get any more.
+        }
+        error = deserializeJson(doc, json_buffer, buffer_index);
+        free(json_buffer);
+      }
+#endif      
+
       if (!error) {
         outputFunc();
       } else {

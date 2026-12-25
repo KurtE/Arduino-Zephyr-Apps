@@ -252,21 +252,16 @@ bool sendDailyRequest() {
   JsonArray daily = params["daily"].to<JsonArray>();
   daily.add("temperature_2m_max");
   daily.add("temperature_2m_min");
+  daily.add("weather_code");
+  daily.add("rain_sum");
   daily.add("snowfall_sum");
   daily.add("precipitation_probability_max");
-  daily.add("weather_code");
-  daily.add("wind_speed_10m_max");
-  daily.add("wind_direction_10m_dominant");
-  daily.add("rain_sum");
-  //daily.add("precipitation_sum");
-  daily.add("sunrise");
-  daily.add("sunset");
-  daily.add("relative_humidity_2m_mean");
+  daily.add("precipitation_sum");
   daily.add("cloud_cover_mean");
-
+  
+  
   //params["timezone"] = "America/New_York";
   params["timezone"] = g_weather_time_zone;
-  params["wind_speed_unit"] = "mph";
   params["temperature_unit"] = "fahrenheit";
   params["precipitation_unit"] = "inch";
 
@@ -287,6 +282,44 @@ bool sendDailyRequest() {
   return true;
 }
 
+bool sendDailyRequestSecondHalf() {
+  Serial.println("Enter sndDailyRequestSecondHalf");
+  Serial.flush();
+  client.stop();  // Clear existing socket
+  if (!client.connect(server, port)) return false;
+
+  JsonDocument params;
+  params["latitude"] = g_weather_latitude;
+  params["longitude"] = g_weather_longitude;
+  params["forecast_days"] = DAY_COUNT;
+  JsonArray daily = params["daily"].to<JsonArray>();
+  
+  daily.add("wind_speed_10m_max");
+  daily.add("wind_direction_10m_dominant");
+  daily.add("sunrise");
+  daily.add("sunset");
+  daily.add("relative_humidity_2m_mean");
+
+  //params["timezone"] = "America/New_York";
+  params["timezone"] = g_weather_time_zone;
+  params["wind_speed_unit"] = "mph";
+
+  Serial.println("before BuildQueryString");
+  Serial.flush();
+  String resource = buildQueryString("/v1/forecast", params);
+  Serial.println("After BuildQueryString");
+  Serial.flush();
+
+  client.print("GET ");
+  client.print(resource.c_str());
+  //client.print(" HTTP/1.0\r\nHost: api.open-meteo.com\r\nUser-Agent: Teensy-QNEthernet\r\nConnection: close\r\n\r\n");
+  client.print(" HTTP/1.0\r\nHost: api.open-meteo.com\r\nConnection: close\r\n\r\n");
+  headerState = 0;
+  headerComplete = false;
+  Serial.println("Exit sndDailyRequest");
+  Serial.flush();
+  return true;
+}
 
 bool sendAirQualityRequest() {
   //https://air-quality-api.open-meteo.com/v1/air-quality?latitude=48.5126&longitude=-122.61267&current=us_aqi,pm2_5,pm10&timezone=America%2FLos_Angeles&forecast_days=1
@@ -403,32 +436,22 @@ void printDailyData() {
   JsonArray dailyPrecip = doc["daily"]["precipitation_sum"].as<JsonArray>();
   JsonArray dailyRain = doc["daily"]["rain_sum"].as<JsonArray>();
   JsonArray dailySnow = doc["daily"]["snowfall_sum"].as<JsonArray>();
-  JsonArray dailyWind = doc["daily"]["wind_speed_10m_max"].as<JsonArray>();
-  JsonArray dailyGusts = doc["daily"]["wind_gusts_10m_max"].as<JsonArray>();
   JsonArray dailyCode = doc["daily"]["weather_code"].as<JsonArray>();
-  JsonArray sunrise = doc["daily"]["sunrise"].as<JsonArray>();
-  JsonArray sunset = doc["daily"]["sunset"].as<JsonArray>();
-  JsonArray humidity = doc["daily"]["relative_humidity_2m_mean"].as<JsonArray>();
   JsonArray dailyCloudCover = doc["daily"]["cloud_cover_mean"].as<JsonArray>();
 
   size_t count = min((size_t)DAY_COUNT, dailyTime.size());
 
   // 1. SERIAL LOGGING TABLE
   if (count > 0) {
-    Serial.println("\n====================================================== DAILY FORECAST ======================================================");
-    Serial.println("   Date       Max/Min Temp    PoP%   Precip    Rain    Snow    MaxWind   Gusts   Sunrise  Sunset   Hum%  Condition");
-    Serial.println("----------------------------------------------------------------------------------------------------------------------------");
+    Serial.println("\n================================= DAILY FORECAST ===============================");
+    Serial.println("   Date       Max/Min Temp      PoP%   Precip    Rain    Snow    Condition");
+    Serial.println("--------------------------------------------------------------------------------");
 
     for (size_t i = 0; i < count; i++) {
       const char* fullDate = dailyTime[i];
       const char* dateOnly = (strlen(fullDate) >= 10) ? (fullDate + 5) : fullDate;
-      const char* fullRise = sunrise[i] ? sunrise[i].as<const char*>() : "";
-      const char* fullSet = sunset[i] ? sunset[i].as<const char*>() : "";
 
-      String riseTime = (strlen(fullRise) >= 16) ? String(fullRise + 11) : "--:--";  // Extract HH:MM
-      String setTime = (strlen(fullSet) >= 16) ? String(fullSet + 11) : "--:--";
-
-      Serial_printf("   %-8s  %4.1f / %4.1f deg F  %3d%%  %5.2f in %5.2f in %5.2f in %4.1f mph %4.1f mph  %s  %s   %3d%%  %s\n",
+      Serial_printf("   %-8s  %4.1f / %4.1f deg F  %3d%%  %5.2f in %5.2f in %5.2f in  %s\n",
                     dateOnly,
                     dailyMax[i].as<double>(),
                     dailyMin[i].as<double>(),
@@ -436,14 +459,9 @@ void printDailyData() {
                     dailyPrecip[i].as<double>(),
                     dailyRain[i].as<double>(),
                     dailySnow[i].as<double>(),
-                    dailyWind[i].as<double>(),
-                    dailyGusts[i].as<double>(),
-                    riseTime.c_str(),
-                    setTime.c_str(),
-                    humidity[i].as<int>(),
                     getWeatherDescription(dailyCode[i].as<int>()));
     }
-    Serial.println("================================================================================--------------------------------------------\n");
+    Serial.println("================================================================================\n");
   }
 
   // 2. STORE INTO STRUCT
@@ -471,6 +489,48 @@ void printDailyData() {
     weather.precipSum[i] = dailyPrecip[i].as<float>();
     weather.rainSum[i] = dailyRain[i].as<float>();
     weather.snowSum[i] = dailySnow[i].as<float>();
+  }
+
+}
+
+void printDailyDataSecondHalf() {
+  JsonArray dailyTime = doc["daily"]["time"].as<JsonArray>();
+  JsonArray dailyWind = doc["daily"]["wind_speed_10m_max"].as<JsonArray>();
+  JsonArray dailyGusts = doc["daily"]["wind_gusts_10m_max"].as<JsonArray>();
+  JsonArray sunrise = doc["daily"]["sunrise"].as<JsonArray>();
+  JsonArray sunset = doc["daily"]["sunset"].as<JsonArray>();
+  JsonArray humidity = doc["daily"]["relative_humidity_2m_mean"].as<JsonArray>();
+
+  size_t count = min((size_t)DAY_COUNT, dailyTime.size());
+
+  // 1. SERIAL LOGGING TABLE
+  if (count > 0) {
+    Serial.println("\n=================== DAILY FORECAST ====================");
+    Serial.println("   Date       MaxWind   Gusts  Sunrise Sunset  Hum%");
+    Serial.println("-------------------------------------------------------");
+
+    for (size_t i = 0; i < count; i++) {
+      const char* fullDate = dailyTime[i];
+      const char* dateOnly = (strlen(fullDate) >= 10) ? (fullDate + 5) : fullDate;
+      const char* fullRise = sunrise[i] ? sunrise[i].as<const char*>() : "";
+      const char* fullSet = sunset[i] ? sunset[i].as<const char*>() : "";
+
+      String riseTime = (strlen(fullRise) >= 16) ? String(fullRise + 11) : "--:--";  // Extract HH:MM
+      String setTime = (strlen(fullSet) >= 16) ? String(fullSet + 11) : "--:--";
+
+      Serial_printf("   %-8s  %4.1f mph %4.1f mph  %s  %s   %3d%%\n",
+                    dateOnly,
+                    dailyWind[i].as<double>(),
+                    dailyGusts[i].as<double>(),
+                    riseTime.c_str(),
+                    setTime.c_str(),
+                    humidity[i].as<int>());
+    }
+    Serial.println("=======================================================\n");
+  }
+
+  // 2. STORE INTO STRUCT
+  for (size_t i = 0; i < count; i++) {
     weather.windMax[i] = dailyWind[i].as<float>();
     weather.gustsMax[i] = dailyGusts[i].as<float>();
 
@@ -489,7 +549,6 @@ void printDailyData() {
     weather.humidity = weather.dailyHumidity[0];
   }
 }
-
 
 void printAirQualityData() {
   Serial.println("\n====================== CURRENT AIR QUALITY ======================");

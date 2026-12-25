@@ -72,8 +72,8 @@
 #define USE_KEYBOARD
 
 #if defined(ARDUINO_PORTENTA_H7_M7)
-//#define PORTENTA_USE_GIGA_DISPLAY
-//#define USE_ETHERNET
+#define PORTENTA_USE_GIGA_DISPLAY
+#define USE_ETHERNET
 #endif
 
 #define USE_JSON_SECURITY_FILE
@@ -196,7 +196,7 @@ enum {
   FONT_20_BOLD
 };
 
-#if defined(ARDUINO_PORTENTA_H7_M7) && ! defined(PORTENTA_USE_GIGA_DISPLAY)
+#if defined(ARDUINO_PORTENTA_H7_M7) && !defined(PORTENTA_USE_GIGA_DISPLAY)
 ArduinoUSBCVideo_GFX tft;
 #else
 GigaDisplay_GFX tft;
@@ -210,7 +210,7 @@ uint16_t ScreenLeft = 9, ScreenRight = 790, ScreenTop = 15, ScreenBottom = 472;
 
 /*************************************************/
 //#define Serial_printf printk
-#if defined(ARDUINO_PORTENTA_H7_M7) && ! defined(PORTENTA_USE_GIGA_DISPLAY)
+#if defined(ARDUINO_PORTENTA_H7_M7) && !defined(PORTENTA_USE_GIGA_DISPLAY)
 #define Serial_printf printk
 #else
 void Serial_printf(const char *format, ...) {
@@ -288,7 +288,7 @@ void setup() {
   if (qkeypad_found) MyKeyboard.registerQwiicKeypad(&qkeypad);
 #endif
 
-  // and joystick...
+    // and joystick...
 #if __has_include(<SparkFun_Qwiic_Joystick_Arduino_Library.h>)
   qjoystick_found = qjoystick.begin();
   Serial_printf("Qjoystick begin: %u\n", qjoystick_found);
@@ -315,7 +315,7 @@ void setup() {
 #endif
 
   tft.begin();
-#if defined(ARDUINO_PORTENTA_H7_M7) && ! defined(PORTENTA_USE_GIGA_DISPLAY)
+#if defined(ARDUINO_PORTENTA_H7_M7) && !defined(PORTENTA_USE_GIGA_DISPLAY)
   tft.setRotation(0);  // Landscape (1024x768)
 #else
   tft.setRotation(1);  // Landscape (800, 490)
@@ -497,7 +497,7 @@ void loop() {
       break;
 
     case FETCH_CURRENT:
-      Serial_printf("\n[1/3] Requesting Current Weather...\n");
+      Serial_printf("\n[1/5] Requesting Current Weather...\n");
       if (sendCurrentRequest()) {
         appState = READ_CURRENT;
       } else {
@@ -508,12 +508,12 @@ void loop() {
 
     case READ_CURRENT:
       if (processIncomingStream(printCurrentData)) {
-        appState = FETCH_DAILY;  //was FETCH_HOURLY
+        appState = FETCH_HOURLY;
       }
       break;
 
     case FETCH_HOURLY:
-      Serial_printf("\n[2/3] Requesting Hourly Forecast...\n");
+      Serial_printf("\n[2/5] Requesting Hourly Forecast...\n");
       if (sendHourlyRequest()) {
         appState = READ_HOURLY;
       } else {
@@ -545,7 +545,7 @@ void loop() {
       break;
 
     case FETCH_AIR_QUALITY:
-      Serial_printf("\n[4/4] Requesting Air Quality...\n");
+      Serial.println("\n[5/5] Requesting Air Quality...");
       if (sendAirQualityRequest()) {
         appState = READ_AIR_QUALITY;
       } else {
@@ -556,7 +556,7 @@ void loop() {
 
     case READ_AIR_QUALITY:
       if (processIncomingStream(printAirQualityData)) {
-        drawWeatherDashboard();
+        showMainDashboard();
 
         Serial_printf("All data successfully fetched!\n");
         Serial_printf("Enter City name:\n");
@@ -846,11 +846,11 @@ void try_ota_update() {
   tft.setCursor(20, 20);
   tft.println("Try OTA");
 
-  #if defined(ARDUINO_PORTENTA_H7_M7) && ! defined(PORTENTA_USE_GIGA_DISPLAY)
+#if defined(ARDUINO_PORTENTA_H7_M7) && !defined(PORTENTA_USE_GIGA_DISPLAY)
   if (!TryOTAUpdate(client, __FILE__, &tft, false)) {
-  #else
+#else
   if (!TryOTAUpdate(client, __FILE__, &Serial, false)) {
-  #endif
+#endif
     delay(1000);
     tft.fillScreen(COLOR_BG);
     showMainDashboard();
