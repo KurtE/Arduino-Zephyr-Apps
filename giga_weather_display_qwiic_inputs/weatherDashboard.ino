@@ -296,15 +296,15 @@ void showDayDetailScreen(int dayIndex) {
   // -------------------------------------------------------------
   SetTFTFont(&FreeSansBold14pt7b);
   tft.setTextColor(COLOR_YELLOW);
-  tft.setCursor(20, 20);
-  tft_printf("Forecast: %s (%s)", weather.days[dayIndex].c_str(), weather.dates[dayIndex].c_str());
+  tft.setCursor(20, 25);
+  tft_printf("Forecast: for %s %s (%s)", weather.location.c_str(), weather.days[dayIndex].c_str(), weather.dates[dayIndex].c_str());
 
-  tft.drawFastHLine(20, 50, 760, COLOR_GRAY);
+  tft.drawFastHLine(20, 42, 760, COLOR_GRAY);
 
   // -------------------------------------------------------------
   // 2. MAIN CONDITION CARD (LEFT: X 20..380)
   // -------------------------------------------------------------
-  tft.drawRoundRect(20, 65, 360, 330, 12, COLOR_YELLOW);
+  tft.drawRoundRect(20, 55, 300, 200, 12, COLOR_YELLOW);
 
   SetTFTFont(&FreeSansBold14pt7b);
   tft.setTextColor(COLOR_WHITE);
@@ -312,25 +312,26 @@ void showDayDetailScreen(int dayIndex) {
   tft.print(getWeatherDescription(weather.wmoCodes[dayIndex]));
 
   const char* icon = getWeatherIconFilename(weather.wmoCodes[dayIndex]);
-  drawPNG(icon, 140, 140);
+  drawPNG(icon, 100, 100);
 
   SetTFTFont(&FreeSansBold12pt7b);
   tft.setTextColor(COLOR_ORANGE);
-  tft.setCursor(40, 310);
+  tft.setCursor(40, 180);
   tft_printf("High: %.1f deg F", (double)weather.tempsHigh[dayIndex]);
 
   tft.setTextColor(COLOR_CYAN);
-  tft.setCursor(40, 340);
+  tft.setCursor(40, 210);
   tft_printf("Low:  %.1f deg F", (double)weather.tempsLow[dayIndex]);
 
   // -------------------------------------------------------------
   // 3. DETAILED METRIC LIST (RIGHT: X 400..780)
   // -------------------------------------------------------------
-  tft.drawRoundRect(400, 65, 380, 330, 12, COLOR_YELLOW);
+  tft.drawRoundRect(340, 55, 440, 200, 12, COLOR_YELLOW);
 
-  int startX = 420;
+  int col1X = 360;  //was 415
+  int col2X = 560;
   int startY = 85;
-  int spacing = 30;
+  int lineSpacing = 30;
 
   struct Metric {
     const char* label;
@@ -340,36 +341,114 @@ void showDayDetailScreen(int dayIndex) {
   Metric metrics[] = {
     { "Sunrise:", weather.dailySunrise[dayIndex], COLOR_YELLOW },
     { "Sunset:", weather.dailySunset[dayIndex], COLOR_ORANGE },
-    { "Humidity:", String(weather.dailyHumidity[dayIndex]) + "%", COLOR_CYAN },
-    { "PoP:", String(weather.pop[dayIndex]) + "%", COLOR_CYAN },
     { "Precip:", String(weather.precipSum[dayIndex], 2) + " in", COLOR_WHITE },
     { "Rain:", String(weather.rainSum[dayIndex], 2) + " in", COLOR_WHITE },
     { "Snow:", String(weather.snowSum[dayIndex], 2) + " in", COLOR_WHITE },
+    { "Humidity:", String(weather.dailyHumidity[dayIndex]) + "%", COLOR_CYAN },
+    { "PoP:", String(weather.pop[dayIndex]) + "%", COLOR_CYAN },
     { "Max Wind:", String(weather.windMax[dayIndex], 1) + " mph", COLOR_YELLOW },
     { "Max Gusts:", String(weather.gustsMax[dayIndex], 1) + " mph", COLOR_ORANGE }
   };
   for (unsigned int i = 0; i < (sizeof(metrics) / sizeof(metrics[0])); i++) {
-    int y = startY + (i * spacing);
+    int col = i / 5;  // Left column (0-5), Right column 6-...)
+    int row = i % 5;
+    int x = (col == 0) ? col1X : col2X;
+    int y = startY + (row * lineSpacing);
 
-    SetTFTFont(&FreeSansBold12pt7b);
+    SetTFTFont(&FreeSansBold10pt7b);
     tft.setTextColor(COLOR_CYAN);
-    tft.setCursor(startX, y);
+    tft.setCursor(x, y);
     tft.print(metrics[i].label);
 
     tft.setTextColor(metrics[i].color);
-    tft.setCursor(startX + 160, y);
+    tft.setCursor(x + 120, y);
     tft.print(metrics[i].val);
   }
 
   // -------------------------------------------------------------
-  // 4. BOTTOM ACTION BAR (BACK BUTTON)
+  // 4. graph some of the values.
+  // -------------------------------------------------------------
+  int graph_hour_x = 90;
+  static const int graph_hour_x_inc = 28;
+  static const int wmo_code_y = 250;
+  //static const int wind_dir_y = 270;
+  int graph_y_start = 290;
+  int graph_y_end = 440;
+  int time_index_start = dayIndex * 24;
+
+  //float hourly_temps[HOUR_COUNT];
+  //uint8_t hourly_wmoCodes[HOUR_COUNT];
+  //int hourly_pop[HOUR_COUNT];          // Precipitation Probability (%)
+  //float hourly_rain[HOUR_COUNT];    // Rain (in)
+  //float hourly_snow[HOUR_COUNT];    // Snow (in)
+  //float hourly_wind[HOUR_COUNT];    // Max Wind (mph)
+  //float hourly_gust[HOUR_COUNT];   // Max Gusts (mph)
+  //float hourly_direction[HOUR_COUNT];   // Max Gusts (mph)
+  //float hourly_pressure[HOUR_COUNT];
+
+
+  int y_temp_prev = -1;
+  int y_wind_prev = -1;
+  int y_gusts_prev = -1;
+
+  // draw a grid:
+  tft.drawFastHLine(graph_hour_x, graph_y_start, graph_hour_x_inc * 24, COLOR_GRAY);
+  tft.drawFastHLine(graph_hour_x, graph_y_start + (graph_y_end - graph_y_start) / 4, graph_hour_x_inc * 24, COLOR_DARKGREY);
+  tft.drawFastHLine(graph_hour_x, graph_y_start + ((graph_y_end - graph_y_start) * 2) / 4, graph_hour_x_inc * 24, COLOR_GRAY);
+  tft.drawFastHLine(graph_hour_x, graph_y_start + ((graph_y_end - graph_y_start) * 3) / 4, graph_hour_x_inc * 24, COLOR_DARKGREY);
+  tft.drawFastHLine(graph_hour_x, graph_y_end, graph_hour_x_inc * 24, COLOR_GRAY);
+  tft.setTextColor(COLOR_GRAY);
+
+  for (unsigned int hr = 0; hr < 24; hr += 6) {
+    int x = graph_hour_x + hr * graph_hour_x_inc;
+    tft.drawFastVLine(x, graph_y_end, 8, COLOR_GRAY);
+    tft.setCursor(x - 10, 465);
+    tft_printf("%02d:00", hr);
+
+  }
+
+  for (unsigned int i = 0; i < 24; i++) {
+    icon = getWeatherIconFilename(weather.hourly_wmoCodes[time_index_start + i]);
+    drawQuarterScaledImage(icon, graph_hour_x, wmo_code_y);
+
+    // temps
+    int y = (int)map(weather.hourly_temps[time_index_start + i], weather.tempsLow[dayIndex], weather.tempsHigh[dayIndex], graph_y_end, graph_y_start);
+    tft.drawCircle(graph_hour_x, y, 4, COLOR_CYAN);
+    if (y_temp_prev > 0) {
+      tft.drawLine(graph_hour_x - graph_hour_x_inc, y_temp_prev, graph_hour_x, y, COLOR_CYAN);
+    }
+    y_temp_prev = y;
+
+    // Next map wind
+    y = (int)map(weather.hourly_wind[time_index_start + i], 0, weather.windMax[dayIndex], graph_y_end, graph_y_start);
+    tft.drawCircle(graph_hour_x, y, 4, COLOR_YELLOW);
+    if (y_gusts_prev > 0) {
+      tft.drawLine(graph_hour_x - graph_hour_x_inc, y_gusts_prev, graph_hour_x, y, COLOR_YELLOW);
+    }
+    y_gusts_prev = y;
+
+    // Next map wind gusts
+    y = (int)map(weather.hourly_gust[time_index_start + i], 0, weather.gustsMax[dayIndex], graph_y_end, graph_y_start);
+    tft.drawCircle(graph_hour_x, y, 4, COLOR_ORANGE);
+    if (y_wind_prev > 0) {
+      tft.drawLine(graph_hour_x - graph_hour_x_inc, y_wind_prev, graph_hour_x, y, COLOR_ORANGE);
+    }
+    y_wind_prev = y;
+
+
+    // update for next round;
+    graph_hour_x += graph_hour_x_inc;
+  }
+
+  // -------------------------------------------------------------
+  // 5. BOTTOM ACTION BAR (BACK BUTTON)
   // -------------------------------------------------------------
 #if __has_include(<Arduino_GigaDisplayTouch.h>)
 
-  tft.fillRoundRect(20, 410, 760, 55, 10, COLOR_WHITE);
-  SetTFTFont(&FreeSansBold14pt7b);
+  tft.fillRoundRect(600, 10, 180, 35, 10, COLOR_WHITE);
+  SetTFTFont(&FreeSansBold12pt7b);
   tft.setTextColor(COLOR_BLACK);
-  tft.setCursor(360, 428);
+  tft.setCursor(650, 40);
   tft.print("BACK");
 #endif
 }

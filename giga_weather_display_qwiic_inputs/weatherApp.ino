@@ -259,6 +259,7 @@ bool sendHourlyRequest() {
   return true;
 }
 
+
 bool sendDailyRequest() {
   client.stop();  // Clear existing socket
   if (!client.connect(server, port)) return false;
@@ -274,6 +275,7 @@ bool sendDailyRequest() {
   daily.add("precipitation_probability_max");
   daily.add("weather_code");
   daily.add("wind_speed_10m_max");
+  daily.add("wind_gusts_10m_max");
   daily.add("wind_direction_10m_dominant");
   daily.add("rain_sum");
   //daily.add("precipitation_sum");
@@ -436,7 +438,9 @@ void printHourlyData() {
     for (size_t i = 0; i < hoursToPrint; i++) {
       const char* fullTime = hourlyTime[i];
       const char* timeOnly = (strlen(fullTime) >= 16) ? (fullTime + 11) : fullTime;
-
+      if (((i % 24) == 0) && (strlen(fullTime) >= 16)) {
+        Serial_printf("  %.10s:\n", fullTime);
+      }
       Serial_printf("   %-8s  %4.1f °F     %1d  %3d%%       %5.2f in      %5.2f in      %5.2f in      %4.1f    %4.1f mph  %4.1f mph   %2.1f\n",
                     timeOnly,
                     hourlyTemp[i].as<double>(),

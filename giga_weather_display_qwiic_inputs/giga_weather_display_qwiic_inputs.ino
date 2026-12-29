@@ -879,10 +879,12 @@ int getTouchedForecastCard(int touchX, int touchY) {
   return -1;  // No forecast card touched
 }
 bool isBackButtonClicked(int touchX, int touchY) {
+  //tft.fillRoundRect(600, 15, 180, 40, 10, COLOR_WHITE);
+
   // Matches full-width bottom bar: fillRoundRect(20, 410, 760, 55, 10, COLOR_WHITE)
-  int btnX = 20;
-  int btnY = 410;
-  int btnW = 760;
+  int btnX = 600; //20;
+  int btnY = 10; //410;
+  int btnW = 200;
   int btnH = 55;
 
   return (touchX >= btnX && touchX <= (btnX + btnW) && touchY >= btnY && touchY <= (btnY + btnH));
