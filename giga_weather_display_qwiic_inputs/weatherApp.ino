@@ -565,7 +565,6 @@ void printDailyData() {
     weather.humidity = weather.dailyHumidity[0];
   }
 
-  tft.fillScreen(COLOR_BG);
 }
 
 
